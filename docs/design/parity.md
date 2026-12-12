@@ -97,7 +97,7 @@ In neither (global settings live in `config.ktav` only: `listen.*`, `auth.*`,
 * **Service** tab (after Servers, so the entry points keep their indexes): state, listen address, uptime, version; actions
   `Start`, `Stop`, `Restart` (confirm names the open connections that will
   drop), `Doctor` (runs the checks and lists them with the hint of every
-  failure). Same operations as `up` / `down` / `doctor` (functions shared with
+  failure). Same operations as `up` / `down` / `restart` / `doctor` (functions shared with
   the CLI in `ops_service.go`), nothing shell-only.
 * **Status** pane on the Service tab: the accounts and the activity of
   `status --full`, refreshed on a tick; the `--watch` view.

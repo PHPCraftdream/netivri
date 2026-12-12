@@ -8,6 +8,16 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- **`netivri restart`.** Stops the angel like `down`, waits until it is gone and starts a new background
+  angel like `up`; with nothing running it only starts one. It takes the flags of `up` except
+  `--foreground` (so `restart --port 7891` moves a running angel to another port), does not remember
+  the flags of the earlier `up`, and refuses everything `up` would refuse before it touches the running
+  angel, so a bad flag or configuration never leaves the proxy stopped. The result has the keys of
+  `up` plus `was_running` and `previous_pid`. The shell's Service tab already had a Restart action;
+  the CLI now has the same.
+
 ### Fixed
 
 - **A node that takes connections and carries nothing now goes down.** A server that accepts every

@@ -42,6 +42,7 @@ var dualNoScenario = map[string]string{
 	"service.up":         "starts a process; its stored effect is none",
 	"service.up-flags":   "the flags apply to the started process; the stored listen settings are compared by settings.global",
 	"service.down":       "stops a process; its stored effect is none",
+	"service.restart":    "restarts a process; its stored effect is none",
 	"service.status":     "read-only",
 	"service.doctor":     "read-only",
 	"service.logs":       "read-only",

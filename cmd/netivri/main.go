@@ -18,6 +18,7 @@ var version = "0.0.0-dev"
 var commands = map[string]func(args []string, stdout io.Writer) error{
 	"up":      runUp,
 	"down":    runDown,
+	"restart": runRestart,
 	"status":  runStatus,
 	"sub":     runSub,
 	"node":    runNode,

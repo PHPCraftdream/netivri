@@ -124,6 +124,7 @@ netivri use --fastest | --auto            --auto keeps re-selecting by latency
 
 netivri up [--foreground] [--port {PORT}] [--bind {ADDR}] [--home {DIR} | --local]
 netivri down
+netivri restart [--port {PORT}] [--bind {ADDR}] [--home {DIR} | --local]
 netivri status [--full] [--watch] [--interval {DURATION}]
 
 netivri logs [--follow] [--level {debug|info|warn|error}] [--since {DURATION}] [--tail {N}]
@@ -1425,7 +1426,7 @@ answer: connection refused, another pid) counts as not running and is removed. A
 only answers too slowly (busy reloading) is not gone: `ANGEL_NOT_RESPONDING`, exit 1, and its
 state file stays. An angel started by another netivri version whose status this version cannot
 decode is running too: `ANGEL_OUTDATED`, exit 1, with its pid and version in the message; `doctor`
-fails its `angel` check with the same text. Restart it with `netivri down`, then `netivri up`.
+fails its `angel` check with the same text. Restart it with `netivri restart`.
 
 Planned shape once node selection and subscriptions are wired in (additive
 to the fields above):
@@ -1458,6 +1459,36 @@ With nothing running: `{"angel": "stopped", "was_running": false}`, exit 0.
 `pid` is present only when something was running. If the angel does not
 stop within 15 seconds: `ANGEL_STOP_TIMEOUT` (exit 1). `down` never kills
 by pid.
+
+### `restart`
+
+Stops the angel like `down`, waits until it is gone and starts a new
+background angel like `up`. With nothing running it only starts one. The new
+angel reads `config.ktav` again, so a new version of netivri and the settings
+that a running angel cannot change in place take effect. Open connections end
+when the old angel stops.
+
+`restart` takes the flags of `up` except `--foreground`, which is a usage
+error. It does not remember the flags of the earlier `up`: `--port` and
+`--bind` are given again, or the stored `listen.port` and `listen.bind` apply
+(this is also how the port of a running angel is changed:
+`netivri restart --port 7891`). Everything `up` would refuse (a bad flag,
+`AUTH_REQUIRED`, `CONFIG_INVALID`, `NO_NODES_FOR_COUNTRY`) is refused before the
+running angel is touched.
+
+```json
+{"schema_version": 1, "ok": true,
+ "data": {"angel": "running", "pid": 12346, "listen": "127.0.0.1:7890",
+          "protocols": ["socks5", "socks4", "http"], "auth": "none",
+          "foreground": false, "was_running": true, "previous_pid": 12345}}
+```
+
+`was_running` is `false` and `previous_pid` is absent when nothing was running.
+Errors: `ANGEL_NOT_RESPONDING` (exit 1) when the angel runs but does not answer in
+time (nothing is stopped or started); `ANGEL_STOP_TIMEOUT` (exit 1) when it does not
+stop within 15 seconds (nothing is started); a start that fails after the old angel
+was stopped (`ANGEL_START_FAILED`, exit 1) says so in its message and hints to run
+`netivri up` once the cause is fixed.
 
 ### `node list` (after angel integration)
 
@@ -1688,7 +1719,7 @@ Raw proxy mappings (credentials) are never printed.
 | `ANGEL_START_TIMEOUT` | 1 | The angel did not report startup within 15 s |
 | `ANGEL_STOP_TIMEOUT` | 1 | The angel did not stop within 15 s after `down` |
 | `ANGEL_NOT_RESPONDING` | 1 | `status`, `down` or `up`: the state file names an angel whose control endpoint did not answer within 2 s (busy, for example reloading); retry in a moment. Nothing is removed, stopped or spawned |
-| `ANGEL_OUTDATED` | 1 | `status`: the angel runs another netivri version and its status answer does not decode in this one; the message names its pid and version. Restart it with `netivri down`, then `netivri up`. `down` stops such an angel and `up` reports it as already running |
+| `ANGEL_OUTDATED` | 1 | `status`: the angel runs another netivri version and its status answer does not decode in this one; the message names its pid and version. Restart it with `netivri restart`. `down` and `restart` stop such an angel and `up` reports it as already running |
 | `PORT_IN_USE` | 6 | Listen port is taken |
 | `SERVER_PORT_AMBIGUOUS` | 6 | A shared TCP port cannot be classified: TLS match keys overlap, or a member that is not the default has no explicit SNI that its link sends (an IP literal is never sent as SNI). Set or change `sni`, or mark one member as the default; a default does not resolve overlapping keys. |
 | `DOCTOR_FAILED` | 7 | `doctor`: at least one check failed (the document is still printed on stdout) |
