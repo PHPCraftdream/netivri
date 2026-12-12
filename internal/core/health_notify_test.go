@@ -81,9 +81,9 @@ func TestHealthWithoutNotifyKeepsWorking(t *testing.T) {
 	if !table.down("p/a") {
 		t.Fatal("the node is not down after two failed probes")
 	}
-	table.recordProbe("p/a", true, time.Millisecond)
+	table.recordDial("p/a", true, time.Millisecond)
 	if table.down("p/a") {
-		t.Fatal("the node is still down after a successful probe")
+		t.Fatal("the node is still down after a successful dial")
 	}
 }
 

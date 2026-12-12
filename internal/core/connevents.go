@@ -191,6 +191,7 @@ func (w *watchConn) noteDown(n int) {
 	w.down.Add(int64(n))
 	if !w.gotData.Load() && w.gotData.CompareAndSwap(false, true) {
 		w.refreshedAt.Store(w.g.clock().UnixNano())
+		w.g.noteNodeAnswered(w.member)
 		w.g.answered(w, true)
 	} else if w.siteStr != "" {
 		if now := w.g.clock().UnixNano(); now-w.refreshedAt.Load() >= int64(answerRefresh) {

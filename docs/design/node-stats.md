@@ -212,27 +212,29 @@ failure rate, the EWMA of throughput windows of at least 64 KiB, and
 consecutive failure counters.
 
 ```
-delay  = mean of the known EWMAs (probe, dial); unknown without samples;
-         the node counts as known for selection only once a probe answered
+delay  = mean of the known EWMAs (probe, dial); unknown without samples
 down   = 2 consecutive probe failures or 3 consecutive dial failures to at
          least 2 different sites (one dead destination is not the node's
          fault; a dial with no known site counts as its own site) or 10
          consecutive dial failures to one site (a dead node used for one
-         site only must still fail over);
-         a successful probe clears both; a successful dial clears only the
-         dial failures (it shows that the server takes connections, not that
-         data passes: a node can accept every connection and carry nothing,
-         and its dials must not hide its failing probes); data coming back
-         through the node on an open connection (the throughput poller sees
-         download bytes in a window) clears the probe failures and, for 60 s,
-         keeps failed probes from counting; failed dials are not hidden by it
+         site only must still fail over) or 3 consecutive connections of at
+         least 2 different sites that sent data and got nothing back (a
+         node can take every connection and carry nothing: its dials go on
+         succeeding, so they must not be the only proof of life);
+         any success clears it, except that a dial does not clear the silent
+         connections: a probe answer or data coming back does; data coming
+         back through the node on an open connection (the first bytes of a
+         connection, and the throughput poller, which sees download bytes in
+         a window) clears the probe failures and the silent connections and,
+         for 60 s, keeps failed probes and silent connections from counting;
+         failed dials are not hidden by it
 score  = delay * (1 + 4*failRate) / (1 + min(throughputMiBps, 20) / 20)   lower is better
 ```
 
 Background probes back off while a node stays down: the probe interval
 of a node is 45 s while it is not down, then 45 s, 90 s, 3 m and every
-10 minutes (cap) over its consecutive down probes. The first successful probe
-resets it to 45 s.
+10 minutes (cap) over its consecutive down probes. The first success of
+any kind (probe or real dial) resets it to 45 s.
 
 Two more things spare the probes. A fallback node (a member of a worse tier
 than the best of its route) that has carried no traffic for 5 minutes, while
@@ -261,12 +263,9 @@ which `ProbeConcurrency` (24) absorbs: a round over 36 nodes in a dead network
 inside one probe interval (with 8 it took 75 s, longer than the interval).
 
 Selection for a new binding: candidates are the members that are not down
-and that a probe has answered (a delay from dials alone does not count: it is
-a bare connect, and a node that takes connections and carries nothing would
-look faster than every probed node); if there are none, the members that are
-not down; if there are none, all members (the route is never left, and
-nothing falls back to another country or provider). `best` is the lowest
-score. Candidates within
+and have a delay; if there are none, the members that are not down; if there
+are none, all members (the route is never left, and nothing falls back to
+another country or provider). `best` is the lowest score. Candidates within
 `max(20 ms, 15 % of best)` of `best` are near-equal: among them the one with
 the highest `fnv64a(login | site | label)` wins, so equal nodes share the
 sites of an account deterministically instead of flapping or piling up.

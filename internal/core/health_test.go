@@ -113,10 +113,9 @@ func TestNodeHealthDownRule(t *testing.T) {
 	})
 }
 
-// A successful probe clears both consecutive-failure counters; a successful
-// dial clears only the dial failures. A dial that connected does not show that
-// data passes, so it must not undo a probe-induced down state.
-func TestNodeHealthSuccessClearsWhatItProves(t *testing.T) {
+// Any success clears both consecutive-failure counters, so a successful
+// dial clears a probe-induced down state and vice versa.
+func TestNodeHealthAnySuccessClearsDown(t *testing.T) {
 	var h nodeHealth
 	h.recordProbe(false, 0)
 	h.recordProbe(false, 0)
@@ -124,12 +123,8 @@ func TestNodeHealthSuccessClearsWhatItProves(t *testing.T) {
 		t.Fatal("two probe failures must be down")
 	}
 	h.recordDial(true, 0)
-	if !h.Down() {
-		t.Fatal("a successful dial must not clear a probe-induced down state")
-	}
-	h.recordProbe(true, time.Millisecond)
 	if h.Down() {
-		t.Fatal("a successful probe must clear a probe-induced down state")
+		t.Fatal("a successful dial must clear a probe-induced down state")
 	}
 	h.recordDial(false, 0)
 	h.recordDial(false, 0)
@@ -140,58 +135,6 @@ func TestNodeHealthSuccessClearsWhatItProves(t *testing.T) {
 	h.recordProbe(true, time.Millisecond)
 	if h.Down() {
 		t.Fatal("a successful probe must clear a dial-induced down state")
-	}
-	h.recordDial(false, 0)
-	h.recordDial(false, 0)
-	h.recordDial(false, 0)
-	h.recordDial(true, 0)
-	if h.Down() {
-		t.Fatal("a successful dial must clear a dial-induced down state")
-	}
-}
-
-// A node that takes every connection and carries nothing: its dials succeed
-// all the time while its probes fail. The dials must not reset the probe
-// streak, or the node is never down (the failing probes were hidden by the
-// next dial for as long as the node was used).
-func TestSuccessfulDialsDoNotHideFailedProbes(t *testing.T) {
-	var h nodeHealth
-	for range 5 {
-		h.recordDial(true, time.Millisecond)
-	}
-	h.recordProbe(false, 0)
-	if h.Down() {
-		t.Fatal("one failed probe must not be down")
-	}
-	for range 5 {
-		h.recordDial(true, time.Millisecond)
-	}
-	h.recordProbe(false, 0)
-	if !h.Down() {
-		t.Fatal("two failed probes with dials between them did not bring the node down")
-	}
-}
-
-// Known needs a probe answer: dials alone give a delay (a bare connect), but a
-// node that takes connections and carries nothing would then look faster than
-// every probed node.
-func TestViewIsKnownOnlyAfterAProbeAnswer(t *testing.T) {
-	table := newHealthTable()
-	table.register([]string{"dialed", "probed", "both"})
-	table.recordDial("dialed", true, time.Millisecond)
-	table.recordProbe("probed", true, 100*time.Millisecond)
-	table.recordDial("both", true, time.Millisecond)
-	table.recordProbe("both", true, 100*time.Millisecond)
-
-	views := table.views([]string{"dialed", "probed", "both"})
-	if views[0].Known {
-		t.Errorf("a node only dialed is known: %+v", views[0])
-	}
-	if !views[1].Known || !views[2].Known {
-		t.Errorf("a probed node is not known: %+v %+v", views[1], views[2])
-	}
-	if math.Abs(views[0].DelayMS-1) > 1e-6 {
-		t.Errorf("the dial delay of an unknown node is not kept: %+v", views[0])
 	}
 }
 
