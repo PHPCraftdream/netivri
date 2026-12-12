@@ -8,6 +8,18 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A node that takes connections and carries nothing now goes down.** A server that accepts every
+  connection but passes no data (a cut-off whitelist exit, for example) was never marked down: each
+  successful dial reset the count of its failed probes, and its bare connect time looked faster than the
+  probe time of the working nodes, so after a start every connection of the account went through it and
+  ended with `broken (timeout)` for as long as the angel ran. A node now also goes down after 3 connections of at least
+  2 sites sent data and got nothing back, with no data back through the node and no probe answer in
+  between (the line says `3 connections without an answer`, and its `last ok` is the last probe or data
+  that answered, not the last dial). The first bytes of any connection count as data back, so a node that
+  carries traffic is never taken down by a few dead destinations.
+
 ## [0.1.0] - 2026-11-15
 
 First public release, and the first one published to the `@netivri` npm

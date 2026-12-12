@@ -348,4 +348,31 @@ func (g *stickyGroup) ended(w *watchConn, ev ConnEvent) {
 	now := g.clock()
 	waited := now.Sub(time.Unix(0, w.firstUp.Load()))
 	g.recordNoAnswer(w.login, w.siteStr, w.member, w.label, w.start, waited, ev.Target, w.port, w.site)
+	g.noteSilentEnd(w, waited)
+}
+
+// noteSilentEnd tells the node's health that a connection sent data and got
+// nothing back, so that a node which takes connections and carries nothing goes
+// down although its dials succeed. Like recordNoAnswer it needs a wait longer
+// than a client that left, an answer of the node after the connection began (a
+// dead network is not the node's fault) and no recent answer of the site
+// through this node. The caller has checked the member.
+func (g *stickyGroup) noteSilentEnd(w *watchConn, waited time.Duration) {
+	h := g.healths[w.member]
+	if waited < g.blocks.shortestLife() || !h.lastOKAt().After(w.start) {
+		return
+	}
+	if g.table.answeredWithin(affinityKey{login: w.login, site: w.siteStr}, w.member, silentWindow, g.clock()) {
+		return
+	}
+	h.noteSilentEnd(w.siteStr)
+}
+
+// noteNodeAnswered tells the node's health that data came back through it on
+// a connection: it carries traffic, whatever its probes or its other
+// connections say.
+func (g *stickyGroup) noteNodeAnswered(member int) {
+	if member >= 0 && member < len(g.healths) && g.healths[member] != nil {
+		g.healths[member].noteTraffic()
+	}
 }

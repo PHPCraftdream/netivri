@@ -28,6 +28,14 @@ const (
 	downDialSites           = 2
 	downDialFailuresOneSite = 10
 
+	// downSilentEnds is how many connections of at least downDialSites
+	// different sites must end after sending data and getting nothing back,
+	// with no data back through the node and no probe answer in between, to
+	// bring the node down. A dial only shows that the server takes
+	// connections: a node can take every one and carry nothing, and then its
+	// dials go on succeeding and keep its failed probes from counting.
+	downSilentEnds = 3
+
 	// trafficAliveFor is how long data coming back through a node counts as
 	// proof that it is alive: a failed probe within that time is not counted
 	// toward the down rule (a busy node can answer a probe slowly).
@@ -85,12 +93,21 @@ type nodeHealth struct {
 	dialSites int
 	dialSite  string
 	dialFail  string
+	// consSilent is the run of connections that sent data and got nothing back;
+	// silentSites and silentSite are dialSites and dialSite for that run.
+	consSilent  int
+	silentSites int
+	silentSite  string
 
-	// lastOK is the last successful probe or dial, downSince the moment the
-	// node went down (zero while up) and probeFail the kind of the latest
-	// probe error: they feed the NodeEvent.
-	lastOK    time.Time
-	downSince time.Time
+	// lastOK is the last successful probe or dial, lastProbeOK the last
+	// successful probe, downSince the moment the node went down (zero while up)
+	// and probeFail the kind of the latest probe error: they feed the
+	// NodeEvent. A down caused by silent connections names the last probe or
+	// data that answered, not lastOK: the dials of such a node go on
+	// succeeding.
+	lastOK      time.Time
+	lastProbeOK time.Time
+	downSince   time.Time
 	// lastTraffic is when data last came back through the node on an open
 	// connection, unix nanoseconds; see trafficAliveFor.
 	lastTraffic atomic.Int64
@@ -133,7 +150,7 @@ func (h *nodeHealth) clock() time.Time {
 // recomputeDown refreshes the atomic flag and reports whether it changed; the
 // caller holds h.mu.
 func (h *nodeHealth) recomputeDown() bool {
-	down := h.consProbeFail >= downProbeFailures || h.consDialFail >= downDialFailuresOneSite || (h.consDialFail >= downDialFailures && h.dialSites >= downDialSites)
+	down := h.consProbeFail >= downProbeFailures || h.consDialFail >= downDialFailuresOneSite || (h.consDialFail >= downDialFailures && h.dialSites >= downDialSites) || h.silentDown()
 	changed := h.downFlag.Swap(down) != down
 	if changed && down {
 		h.downSince = h.clock()
@@ -142,6 +159,30 @@ func (h *nodeHealth) recomputeDown() bool {
 		h.upSince.Store(h.clock().UnixNano())
 	}
 	return changed
+}
+
+// silentDown reports whether the run of silent connections is long enough and
+// spans enough sites to bring the node down; the caller holds h.mu.
+func (h *nodeHealth) silentDown() bool {
+	return h.consSilent >= downSilentEnds && h.silentSites >= downDialSites
+}
+
+// clearSilent forgets the run of silent connections; the caller holds h.mu.
+func (h *nodeHealth) clearSilent() {
+	h.consSilent, h.silentSites, h.silentSite = 0, 0, ""
+}
+
+// lastAnswerLocked is when the node last answered with something that carries
+// data: a probe, or data coming back on a connection; zero if never. The
+// caller holds h.mu.
+func (h *nodeHealth) lastAnswerLocked() time.Time {
+	last := h.lastProbeOK
+	if ns := h.lastTraffic.Load(); ns != 0 {
+		if at := time.Unix(0, ns); at.After(last) {
+			last = at
+		}
+	}
+	return last
 }
 
 // eventLocked describes the change recomputeDown just reported; the caller
@@ -155,15 +196,21 @@ func (h *nodeHealth) eventLocked() NodeEvent {
 			ev.Reason = fmt.Sprintf("%d probe failures (%s)", h.consProbeFail, h.probeFail)
 		case h.consProbeFail >= downProbeFailures:
 			ev.Reason = fmt.Sprintf("%d probe failures", h.consProbeFail)
+		case h.silentDown():
+			ev.Reason = fmt.Sprintf("%d connections without an answer", h.consSilent)
 		case h.dialFail != "":
 			ev.Reason = fmt.Sprintf("%d dial failures (%s)", h.consDialFail, h.dialFail)
 		default:
 			ev.Reason = fmt.Sprintf("%d dial failures", h.consDialFail)
 		}
-		if h.lastOK.IsZero() {
+		lastOK := h.lastOK
+		if h.consProbeFail < downProbeFailures && h.silentDown() {
+			lastOK = h.lastAnswerLocked()
+		}
+		if lastOK.IsZero() {
 			ev.NeverOK = true
 		} else {
-			ev.SinceOK = now.Sub(h.lastOK)
+			ev.SinceOK = now.Sub(lastOK)
 		}
 		return ev
 	}
@@ -304,21 +351,54 @@ func plainWord(w string) bool {
 }
 
 // Down reports whether the node is down: 2 consecutive probe failures or 3
-// consecutive dial failures to at least 2 different sites, or 10 to one site.
-// A success of EITHER kind clears both counters.
+// consecutive dial failures to at least 2 different sites, or 10 to one site,
+// or 3 connections of at least 2 sites that sent data and got nothing back.
+// A success of EITHER kind clears both the probe and the dial counters, but a
+// dial does not clear the silent connections: only a probe answer or data
+// coming back does (a node can take every connection and carry nothing).
 // Data coming back through the node (noteTraffic) clears the probe counter and
-// keeps further probe failures from counting for trafficAliveFor.
+// keeps further probe failures and silent connections from counting for
+// trafficAliveFor.
 func (h *nodeHealth) Down() bool { return h.downFlag.Load() }
+
+// noteSilentEnd records a connection of site that sent data and got nothing
+// back. It does not count while data came back through the node lately: such
+// a node carries traffic, and the connection met a destination that does not
+// answer.
+func (h *nodeHealth) noteSilentEnd(site string) {
+	h.mu.Lock()
+	changed := false
+	if !h.trafficAlive() {
+		h.consSilent++
+		switch {
+		case site == "":
+			h.silentSites = downDialSites
+		case h.silentSites == 0:
+			h.silentSite, h.silentSites = site, 1
+		case h.silentSites == 1 && h.silentSite != site:
+			h.silentSites = downDialSites
+		}
+		changed = h.recomputeDown()
+	}
+	var ev NodeEvent
+	if changed {
+		ev = h.eventLocked()
+	}
+	h.mu.Unlock()
+	h.announce(changed, ev)
+}
 
 // noteTraffic records that data came back through the node on an open
 // connection: the node answers, whatever its probes say. It forgets the failed
-// probes (so a node that the probes alone declared down is back) but not the
-// failed dials: new connections that cannot be made are a separate signal.
+// probes (so a node that the probes alone declared down is back) and the
+// silent connections, but not the failed dials: new connections that cannot be
+// made are a separate signal.
 func (h *nodeHealth) noteTraffic() {
 	h.mu.Lock()
 	h.lastTraffic.Store(h.clock().UnixNano())
 	h.consProbeFail = 0
 	h.probeFail = ""
+	h.clearSilent()
 	changed := h.recomputeDown()
 	var ev NodeEvent
 	if changed {
@@ -364,8 +444,10 @@ func (h *nodeHealth) applyProbe(alive bool, delay time.Duration) bool {
 	if alive {
 		h.consProbeFail = 0
 		h.clearDialFailures()
+		h.clearSilent()
 		h.probeFail = ""
 		h.lastOK = h.clock()
+		h.lastProbeOK = h.lastOK
 		// The first sample initialises the EWMA instead of averaging into 0.
 		if !h.hasProbe {
 			h.hasProbe = true
@@ -701,7 +783,11 @@ func (h *nodeHealth) cloneFor(notify func(NodeEvent)) *nodeHealth {
 		dialSites:     h.dialSites,
 		dialSite:      h.dialSite,
 		dialFail:      h.dialFail,
+		consSilent:    h.consSilent,
+		silentSites:   h.silentSites,
+		silentSite:    h.silentSite,
 		lastOK:        h.lastOK,
+		lastProbeOK:   h.lastProbeOK,
 		downSince:     h.downSince,
 		probeFail:     h.probeFail,
 		label:         h.label,

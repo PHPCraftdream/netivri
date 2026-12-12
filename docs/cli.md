@@ -461,7 +461,10 @@ The reason of a down caused by dials is `3 dial failures (timeout)`, with the ki
 (`timeout`, `connection refused`, `connection reset`, `dns failure`, `network unreachable`,
 `connection closed`, `handshake failed`, `proxy auth failed`, `proxy refused` or `error`, followed for a node with a pre or post hop by the stage after a comma:
 `3 dial failures (timeout, post hop)`, `2 probe failures (connection refused, pre hop)`); dial failures count only when they reached 2
-different sites (a run of 10 to one site counts too, so a dead node used for one site still fails over). The
+different sites (a run of 10 to one site counts too, so a dead node used for one site still fails over). A node
+that takes connections and carries nothing (its dials succeed) goes down with `3 connections without an answer`:
+three connections of at least 2 different sites sent data and heard nothing back, with no data back through the
+node and no probe answer in between; its `last ok` is the last probe or data that came back, not the last dial. The
 stage is found from the address that Mihomo names in the error (each stage wraps the one below it, so the one
 named last failed); an error without an address, such as a proxy refusing the credentials, is put down to the one
 stage that speaks that protocol (an HTTP proxy's `need auth` to the only HTTP stage), otherwise it is

@@ -217,11 +217,17 @@ down   = 2 consecutive probe failures or 3 consecutive dial failures to at
          least 2 different sites (one dead destination is not the node's
          fault; a dial with no known site counts as its own site) or 10
          consecutive dial failures to one site (a dead node used for one
-         site only must still fail over);
-         any success clears it; data coming back through the node on an open
-         connection (the throughput poller sees download bytes in a window)
-         clears the probe failures and, for 60 s, keeps failed probes from
-         counting; failed dials are not hidden by it
+         site only must still fail over) or 3 consecutive connections of at
+         least 2 different sites that sent data and got nothing back (a
+         node can take every connection and carry nothing: its dials go on
+         succeeding, so they must not be the only proof of life);
+         any success clears it, except that a dial does not clear the silent
+         connections: a probe answer or data coming back does; data coming
+         back through the node on an open connection (the first bytes of a
+         connection, and the throughput poller, which sees download bytes in
+         a window) clears the probe failures and the silent connections and,
+         for 60 s, keeps failed probes and silent connections from counting;
+         failed dials are not hidden by it
 score  = delay * (1 + 4*failRate) / (1 + min(throughputMiBps, 20) / 20)   lower is better
 ```
 
