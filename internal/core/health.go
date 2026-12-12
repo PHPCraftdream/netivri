@@ -305,9 +305,12 @@ func plainWord(w string) bool {
 
 // Down reports whether the node is down: 2 consecutive probe failures or 3
 // consecutive dial failures to at least 2 different sites, or 10 to one site.
-// A success of EITHER kind clears both counters.
-// Data coming back through the node (noteTraffic) clears the probe counter and
-// keeps further probe failures from counting for trafficAliveFor.
+// A successful probe clears both counters. A successful dial clears only the
+// dial counters: it shows that the server accepts connections, not that data
+// passes (a node can take every connection and carry nothing), so it must not
+// hide failing probes. Data coming back through the node (noteTraffic) clears
+// the probe counter and keeps further probe failures from counting for
+// trafficAliveFor.
 func (h *nodeHealth) Down() bool { return h.downFlag.Load() }
 
 // noteTraffic records that data came back through the node on an open
@@ -419,7 +422,6 @@ func (h *nodeHealth) recordDialAt(ok bool, took time.Duration, site, kind string
 func (h *nodeHealth) applyDial(ok bool, took time.Duration, site, kind string) bool {
 	if ok {
 		h.clearDialFailures()
-		h.consProbeFail = 0
 		h.lastOK = h.clock()
 		if !h.hasDial {
 			h.hasDial = true
@@ -506,9 +508,12 @@ func delaySeconds(d time.Duration) float64 {
 type memberHealthView struct {
 	Label   string
 	DelayMS float64
-	Known   bool
-	Down    bool
-	Score   float64
+	// Known is true once a probe has answered. A dial alone does not count: its
+	// time is a bare connect, which would make a node that takes connections and
+	// carries nothing look faster than every node a probe has confirmed.
+	Known bool
+	Down  bool
+	Score float64
 	// Tier is the priority tier of the member in its route (lower first).
 	Tier int
 }
@@ -521,7 +526,7 @@ func (h *nodeHealth) view(label string) memberHealthView {
 	return memberHealthView{
 		Label:   label,
 		DelayMS: delay,
-		Known:   known,
+		Known:   known && h.hasProbe,
 		Down:    h.downFlag.Load(),
 		Score:   h.score(),
 	}

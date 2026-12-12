@@ -8,6 +8,17 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A node that takes connections and carries nothing no longer takes all the traffic.** A server that
+  accepts every connection but passes no data (a cut-off whitelist exit, for example) was never marked
+  down, because each successful dial reset the count of its failed probes, and after a start it won every
+  site, because a bare connect time looked faster than the probe time of the working nodes: every connection
+  of the account ended with `broken (timeout)` for as long as the angel ran. A successful dial now clears
+  only the failed dials, so two failed probes bring such a node down, and a node counts as known for
+  selection only once a probe has answered it. Data coming back through a node still outweighs its failed
+  probes, as before.
+
 ## [0.1.0] - 2026-11-15
 
 First public release, and the first one published to the `@netivri` npm
