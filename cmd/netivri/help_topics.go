@@ -297,7 +297,7 @@ var helpTopics = []helpTopic{
 		},
 		Notes: []string{"--port and --bind override the stored listen.port and listen.bind for this run " +
 			"only; the stored values are changed with netivri config set (or in the shell's Settings tab)."},
-		SeeAlso: []string{"down", "status", "account add"},
+		SeeAlso: []string{"down", "restart", "status", "account add"},
 	},
 	{
 		Name:    "down",
@@ -307,17 +307,51 @@ var helpTopics = []helpTopic{
 		Description: "Stops the angel through its control channel and waits until it is gone, up to 15 seconds. " +
 			"It is safe to repeat: with nothing running it succeeds and reports was_running false. It never kills a " +
 			"process by pid. It also stops an angel started by another netivri version, so after an update " +
-			"'netivri down' and 'netivri up' move the angel onto the new version.",
+			"'netivri restart' (or 'netivri down' and 'netivri up') moves the angel onto the new version.",
 		Examples: []helpExample{
 			{"Stop the angel", "netivri down"},
 			{"Stop the angel of another profile", "netivri down --home ./work-profile"},
-			{"After installing a new version, move the angel onto it", "netivri down && netivri up"},
+			{"After installing a new version, move the angel onto it", "netivri restart"},
 		},
 		Errors: []helpError{
 			herr("ANGEL_STOP_TIMEOUT", cli.ExitInternal, "the angel did not stop within 15 seconds"),
 			herr("ANGEL_NOT_RESPONDING", cli.ExitInternal, "the angel is running but did not answer in time (busy); retry in a moment"),
 		},
-		SeeAlso: []string{"up", "status"},
+		SeeAlso: []string{"up", "restart", "status"},
+	},
+	{
+		Name:    "restart",
+		Group:   groupService,
+		Summary: "Stop the angel and start it again",
+		Usage:   []string{"netivri restart [--port {N}] [--bind {ADDR}] [--home {DIR} | --local]"},
+		Description: "Stops the angel like 'netivri down', waits until it is gone and starts a new background angel like " +
+			"'netivri up'. With nothing running it only starts one and reports was_running false. The new angel " +
+			"reads config.ktav again, so it picks up a new version of netivri and the settings that a running angel " +
+			"cannot change in place. It does not remember the flags of the earlier 'netivri up': a --port or --bind " +
+			"is given again, or the stored listen.port and listen.bind apply.\n\n" +
+			"Everything that 'netivri up' would refuse (a bad flag, an invalid configuration, a missing node for an " +
+			"account) is refused before the running angel is touched, so a mistake never leaves the proxy stopped. " +
+			"Open connections are closed when the angel stops.",
+		Flags: []helpFlag{
+			{"--port {N}", "Local port, as for up; without it the stored listen.port applies. This is how the port of a running angel is changed."},
+			{"--bind {ADDR}", "Address to listen on, as for up; anything but loopback needs proxy authentication."},
+			{"--home {DIR}", "State directory (see the global flags in 'netivri help')."},
+			{"--local", "Use ./.netivri in the current directory as the state directory."},
+		},
+		Examples: []helpExample{
+			{"Restart the angel", "netivri restart"},
+			{"After installing a new version, move the angel onto it", "netivri restart"},
+			{"Move a running angel to another port", "netivri restart --port 7891"},
+			{"Restart the angel of another profile", "netivri restart --home ./work-profile"},
+		},
+		Errors: []helpError{
+			herr("ANGEL_STOP_TIMEOUT", cli.ExitInternal, "the angel did not stop within 15 seconds; nothing was started"),
+			herr("ANGEL_NOT_RESPONDING", cli.ExitInternal, "the angel is running but did not answer in time (busy); nothing was stopped or started, retry in a moment"),
+			herr("ANGEL_START_FAILED", cli.ExitInternal, "the old angel was stopped but the new one did not start; see run/netivri.log in the state directory, then run 'netivri up'"),
+			herr("AUTH_REQUIRED", cli.ExitUsage, "non-loopback --bind without proxy authentication; the running angel was not touched"),
+			herr("NO_NODES_FOR_COUNTRY", cli.ExitNotFound, "an account's provider or country has no stored nodes; the running angel was not touched"),
+		},
+		SeeAlso: []string{"up", "down", "status"},
 	},
 	{
 		Name:    "status",

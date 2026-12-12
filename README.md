@@ -148,7 +148,8 @@ a tool at `127.0.0.1:7890`; HTTP and SOCKS5 share the port:
 curl -x socks5h://alice:choose-a-password@127.0.0.1:7890 https://example.org
 ```
 
-`netivri down` stops the angel. A running angel picks up changes to
+`netivri down` stops the angel and `netivri restart` stops it and starts it
+again (after an update, for example). A running angel picks up changes to
 accounts and subscriptions by itself within a few seconds, and re-fetches
 every subscription once an hour (`fetch.update_interval`).
 

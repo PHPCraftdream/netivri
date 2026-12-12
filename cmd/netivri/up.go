@@ -29,6 +29,17 @@ type upOptions struct {
 	BindSet    bool // --bind given explicitly: overrides listen.bind
 	Home       string
 	Handshake  string // internal: handshake file of the spawning parent (angel child only)
+	// Cmd names the command in messages when it is not `up` (`restart` shares
+	// the flags and the checks); empty means `up`.
+	Cmd string
+}
+
+// cmdName is the command the options were parsed for.
+func (o upOptions) cmdName() string {
+	if o.Cmd == "" {
+		return "up"
+	}
+	return o.Cmd
 }
 
 // defaultHome resolves the state directory: NETIVRI_HOME, then
@@ -56,9 +67,18 @@ func isLoopbackHost(host string) bool {
 // parseUp parses `up` flags. It performs no file or bind validation:
 // merging with the config file happens in mergeUp.
 func parseUp(args []string, env func(string) string, userConfigDir func() (string, error)) (upOptions, error) {
-	fs := flag.NewFlagSet("up", flag.ContinueOnError)
+	return parseUpFlags("up", args, env, userConfigDir)
+}
+
+// parseUpFlags is parseUp for a command that takes the flags of `up`: cmd is
+// the name in its messages.
+func parseUpFlags(cmd string, args []string, env func(string) string, userConfigDir func() (string, error)) (upOptions, error) {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	opts := upOptions{Port: 7890, Bind: "127.0.0.1"}
+	if cmd != "up" {
+		opts.Cmd = cmd
+	}
 	fs.BoolVar(&opts.Foreground, "foreground", false, "run in the foreground instead of as a background angel")
 	fs.IntVar(&opts.Port, "port", 7890, "mixed proxy port, 0 for a random free port")
 	fs.StringVar(&opts.Bind, "bind", "127.0.0.1", "bind address")
@@ -74,13 +94,13 @@ func parseUp(args []string, env func(string) string, userConfigDir func() (strin
 	_ = fs.Bool("no-color", false, "disable ANSI colors (never used)")
 
 	if err := fs.Parse(args); err != nil {
-		return opts, cli.Usage("up: %v", err)
+		return opts, cli.Usage("%s: %v", cmd, err)
 	}
 	if fs.NArg() > 0 {
-		return opts, cli.Usage("up: unexpected argument %q", fs.Arg(0))
+		return opts, cli.Usage("%s: unexpected argument %q", cmd, fs.Arg(0))
 	}
 	if opts.Handshake != "" && !opts.Foreground {
-		return opts, cli.Usage("up: --handshake requires --foreground")
+		return opts, cli.Usage("%s: --handshake requires --foreground", cmd)
 	}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -117,10 +137,10 @@ func mergeUp(opts upOptions, cfg *config.Config) (string, int, error) {
 		port = cfg.Listen.Port
 	}
 	if bind != "localhost" && net.ParseIP(bind) == nil {
-		return "", 0, cli.Usage("up: --bind must be an IP address or \"localhost\", got an invalid value")
+		return "", 0, cli.Usage("%s: --bind must be an IP address or \"localhost\", got an invalid value", opts.cmdName())
 	}
 	if port != 0 && (port < 1 || port > 65535) {
-		return "", 0, cli.Usage("up: --port must be 0 (random) or between 1 and 65535")
+		return "", 0, cli.Usage("%s: --port must be 0 (random) or between 1 and 65535", opts.cmdName())
 	}
 	status := authStatus(cfg.Auth.Login, cfg.Auth.Password, cfg.Accounts)
 	authEnabled := status == "enabled" ||
@@ -535,16 +555,26 @@ func runUpAngel(opts upOptions, args []string, stdout io.Writer) error {
 	if !errors.Is(probeErr, angel.ErrNotRunning) {
 		return &cli.Error{Code: "INTERNAL", Message: probeErr.Error(), Exit: cli.ExitInternal}
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return &cli.Error{Code: "INTERNAL", Message: "resolve executable: " + err.Error(), Exit: cli.ExitInternal}
-	}
-	st, err := angelSpawn(ctx, angel.SpawnOptions{Exe: exe, Args: filterUpArgs(args, opts.Home), Home: opts.Home})
+	st, err := spawnAngel(ctx, opts, args)
 	if err != nil {
 		return err
 	}
-	cli.Success(stdout, alreadyRunningData(statusOf(st), false))
+	cli.Success(stdout, alreadyRunningData(st, false))
 	return nil
+}
+
+// spawnAngel starts the detached background angel of opts.Home with the
+// command line args (the flags of `up`) and returns its status.
+func spawnAngel(ctx context.Context, opts upOptions, args []string) (angel.Status, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return angel.Status{}, &cli.Error{Code: "INTERNAL", Message: "resolve executable: " + err.Error(), Exit: cli.ExitInternal}
+	}
+	st, err := angelSpawn(ctx, angel.SpawnOptions{Exe: exe, Args: filterUpArgs(args, opts.Home), Home: opts.Home})
+	if err != nil {
+		return angel.Status{}, err
+	}
+	return statusOf(st), nil
 }
 
 // runUpForeground runs the proxy in this process: the user's `--foreground`

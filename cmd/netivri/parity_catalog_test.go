@@ -76,10 +76,9 @@ var parityCatalog = []capability{
 
 	// Service and diagnostics
 	{ID: "service.up", CLI: []string{"up"}, TUI: []string{"service/start"}},
-	{ID: "service.up-flags", CLI: []string{"up --port", "up --bind"},
+	{ID: "service.up-flags", CLI: []string{"up --port", "up --bind", "restart --port", "restart --bind"},
 		TUI: []string{"settings/listen.port", "settings/listen.bind"}},
-	{ID: "service.restart", TUI: []string{"service/restart"},
-		Exempt: []exemption{permanent("cli", "a restart is down followed by up; the CLI keeps them separate")}},
+	{ID: "service.restart", CLI: []string{"restart"}, TUI: []string{"service/restart"}},
 	{ID: "service.foreground", CLI: []string{"up --foreground"},
 		Exempt: []exemption{permanent("tui", "running in the foreground ties the angel to a terminal; the shell is itself a foreground program")}},
 	{ID: "service.down", CLI: []string{"down"}, TUI: []string{"service/stop"}},
