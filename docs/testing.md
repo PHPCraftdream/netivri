@@ -72,7 +72,11 @@ as a budget that only goes down. See [`design/parity.md`](design/parity.md).
   prints how the angel process ended (pid, lifetime, exit code), the head
   and the tail of its log, the head of a Go crash dump, the crash dumps of
   its home and its `status --full`, redacted like all test output (the
-  angels run with `GOTRACEBACK=all`). A flow with several processes can
+  angels run with `GOTRACEBACK=all`). When `status` cannot see the angel,
+  the report adds whether its process runs, whether its state file is
+  still there (one refused control connection makes `status` delete it,
+  after which a live angel looks gone) and what its control endpoint
+  answers when asked directly (the token is never printed). A flow with several processes can
   also call `e2eTraceOn(t)` and `e2eMark(t, ...)`: the failure log then
   shows a timed trace of the steps, of every start and exit of an angel
   (marked when it exits on its own) and of snapshots the test takes of the

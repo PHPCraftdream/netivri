@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PHPCraftdream/netivri/internal/angel"
 	"github.com/PHPCraftdream/netivri/internal/cli"
 	"github.com/PHPCraftdream/netivri/internal/config"
 	"github.com/PHPCraftdream/netivri/internal/testutil"
@@ -142,6 +144,11 @@ type upProc struct {
 	startedAt time.Time
 	exitedAt  time.Time
 	stopping  atomic.Bool
+	// control and token are the control endpoint the angel wrote to its state
+	// file at start. status deletes that file on one refused connection, so
+	// the report asks the endpoint itself. The token is never printed.
+	control string
+	token   string
 }
 
 var (
@@ -200,7 +207,57 @@ func e2eAngelFailureReport(ctx context.Context, home string, p *upProc) string {
 	default:
 		b.WriteString("\n" + e2eTail("status --full", out, 80))
 	}
+	if code != 0 || err != nil {
+		b.WriteString("\nwhy status may not see it: " + e2eAngelGoneNote(ctx, p))
+	}
 	return b.String()
+}
+
+// e2eAngelGoneNote tells why `status` may report an angel as not running while
+// it is: whether its process is alive, whether its state file is still there
+// (ProbeLive deletes it on a single refused control connection, after which
+// the angel is invisible to every command though its process runs), and
+// whether its control endpoint, asked directly with the token kept at start,
+// still answers and for which pid. It never fails the test and waits at most
+// angel.ProbeTimeout.
+func e2eAngelGoneNote(ctx context.Context, p *upProc) string {
+	p.exitMu.Lock()
+	process := "running"
+	if p.exited {
+		process = fmt.Sprintf("exited (%v)", p.exitErr)
+	}
+	p.exitMu.Unlock()
+	pid := p.cmd.Process.Pid
+	state := "absent"
+	if st, err := angelReadState(p.home); err == nil {
+		state = fmt.Sprintf("present, names pid %d", st.PID)
+	} else if angelStateExists(p.home) {
+		state = fmt.Sprintf("present, unreadable (%v)", err)
+	}
+	note := fmt.Sprintf("process pid %d %s; state file %s", pid, process, state)
+	if p.control == "" {
+		return note + "; control address unknown"
+	}
+	status, err := (angel.Client{Addr: p.control, Token: p.token}).Status(ctx)
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
+	if err != nil && !errors.Is(err, angel.ErrStatusShape) {
+		return fmt.Sprintf("%s; control %s did not answer: %v", note, p.control, err)
+	}
+	return fmt.Sprintf("%s; control %s answers for pid %d", note, p.control, status.PID)
+}
+
+// e2eAngelGoneNoteFor is e2eAngelGoneNote for the angel last started for home.
+func e2eAngelGoneNoteFor(ctx context.Context, home string) string {
+	upProcsMu.Lock()
+	p := upProcs[home]
+	upProcsMu.Unlock()
+	if p == nil {
+		return "angel not started by this test"
+	}
+	return e2eAngelGoneNote(ctx, p)
 }
 
 // e2eCrashDumps names the crash dumps of the angel of home and shows the head
@@ -480,6 +537,9 @@ func startUpCtx(ctx context.Context, t *testing.T, home string, args ...string) 
 		}
 		p.status = st
 		p.FirstLine = res.line
+		if state, stateErr := angelReadState(home); stateErr == nil {
+			p.control, p.token = state.Control, state.Token
+		}
 		e2eMark(t, "angel %s started: pid %d, listen %s", filepath.Base(home), cmd.Process.Pid, st.Data.Listen)
 	case <-time.After(e2eFirstLineTimeout):
 		p.Stop()
