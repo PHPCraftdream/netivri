@@ -8,6 +8,8 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Added
 
 - **`netivri restart`.** Stops the angel like `down`, waits until it is gone and starts a new background
