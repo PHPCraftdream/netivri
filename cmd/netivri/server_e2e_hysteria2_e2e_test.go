@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -663,10 +664,15 @@ func e2eHysteria2WaitStatus(t *testing.T, ctx context.Context, home, name, proto
 	t.Helper()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
+	noted := false
 	for {
 		code, out, stderr := accountsRun(context.WithoutCancel(ctx), t, home, "status")
 		if code != 0 {
 			if e2eHysteria2AngelNotRunning(out, stderr) {
+				if !noted {
+					noted = true
+					e2eMark(t, "status of %s says ANGEL_NOT_RUNNING: %s", filepath.Base(home), e2eAngelGoneNoteFor(context.WithoutCancel(ctx), home))
+				}
 				select {
 				case <-ctx.Done():
 					t.Fatalf("server status presence did not become %t", present)
@@ -714,10 +720,15 @@ func e2eHysteria2WaitDropped(t *testing.T, ctx context.Context, home, name strin
 	t.Helper()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
+	noted := false
 	for {
 		code, out, stderr := accountsRun(context.WithoutCancel(ctx), t, home, "status")
 		if code != 0 {
 			if e2eHysteria2AngelNotRunning(out, stderr) {
+				if !noted {
+					noted = true
+					e2eMark(t, "status of %s says ANGEL_NOT_RUNNING: %s", filepath.Base(home), e2eAngelGoneNoteFor(context.WithoutCancel(ctx), home))
+				}
 				select {
 				case <-ctx.Done():
 					t.Fatal("allowed-client drop was not counted")
@@ -846,7 +857,7 @@ func e2eHysteria2Snapshot(t *testing.T, label, homeA, homeB string, secrets []st
 		case err != nil:
 			e2eMark(t, "snapshot %s, angel %s: status did not run: %v", label, angel.name, err)
 		case code != 0:
-			e2eMark(t, "snapshot %s, angel %s: status exit %d: %s", label, angel.name, code, e2eHysteria2Sanitize(strings.TrimSpace(stdout+stderr), secrets))
+			e2eMark(t, "snapshot %s, angel %s: status exit %d: %s; %s", label, angel.name, code, e2eHysteria2Sanitize(strings.TrimSpace(stdout+stderr), secrets), e2eAngelGoneNoteFor(t.Context(), angel.home))
 		default:
 			e2eMark(t, "snapshot %s, angel %s: %s", label, angel.name, e2eHysteria2Status(stdout, angel.full, secrets))
 		}
