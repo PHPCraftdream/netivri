@@ -54,6 +54,22 @@ func TestSaveEditsOnlyChangedValue(t *testing.T) {
 	}
 }
 
+func TestSaveDottedSibling(t *testing.T) {
+	for _, end := range []string{"", "\r\n"} {
+		src := "## local\r\nlisten.port: 7890\r\nfuture: keep" + end
+		path, read := editFixture(t, src)
+		cfg := Default()
+		cfg.Listen.AllowedClients = "loopback"
+		if err := Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+		want := strings.TrimSuffix(src, "\r\n") + "\r\nlisten.allowed_clients: loopback" + end
+		if got := read(); got != want {
+			t.Fatalf("source = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestSaveInsertsAndClearsSettings(t *testing.T) {
 	const note = "## keep this\nlisten.port: 7890\n"
 	path, read := editFixture(t, note)

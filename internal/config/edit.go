@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ktav-lang/golang/pure"
 )
@@ -97,13 +99,54 @@ func editObject(src string, path []string, raw, old, next map[string]any) (strin
 				maps.DeleteFunc(fields, func(k string, v any) bool { return reflect.DeepEqual(defaults[k], v) })
 				value = fields
 			}
-			src, err = pure.InsertValueSegments(src, child, value)
+			src, err = insertSetting(src, child, value)
 		}
 		if err != nil {
 			return "", err
 		}
 	}
 	return src, nil
+}
+
+// A section defined by dotted keys has no container to insert into.
+// Append a sibling and verify the entire tree, including unknown keys.
+func insertSetting(src string, path []string, value any) (string, error) {
+	out, err := pure.InsertValueSegments(src, path, value)
+	var editErr *pure.Error
+	if len(path) != 2 || !errors.As(err, &editErr) || editErr.Class != "EditUnsupported" {
+		return out, err
+	}
+	before, parseErr := pure.LoadsStrict(src)
+	root, ok := before.(map[string]any)
+	section, found := root[path[0]].(map[string]any)
+	if parseErr != nil || !ok || !found {
+		return "", err
+	}
+	if _, exists := section[path[1]]; exists {
+		return "", err
+	}
+	pair, renderErr := pure.Dumps(map[string]any{path[1]: value})
+	if renderErr != nil {
+		return "", renderErr
+	}
+	eol := "\n"
+	if strings.Contains(src, "\r\n") {
+		eol = "\r\n"
+	} else if strings.Contains(src, "\r") && !strings.Contains(src, "\n") {
+		eol = "\r"
+	}
+	pair = path[0] + "." + strings.ReplaceAll(strings.TrimSuffix(pair, "\n"), "\n", eol)
+	if strings.HasSuffix(src, eol) {
+		out = src + pair + eol
+	} else {
+		out = src + eol + pair
+	}
+	section[path[1]] = value
+	after, parseErr := pure.LoadsStrict(out)
+	if parseErr != nil || !reflect.DeepEqual(before, after) {
+		return "", err
+	}
+	return out, nil
 }
 
 func editArray(src string, path []string, raw, old, next []any) (string, error) {
