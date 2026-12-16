@@ -971,7 +971,9 @@ accounts: [{ login: alice, password:: init, provider: main, pre_socks5: [none] }
 netivri config set {KEY} {VALUE}
 ```
 
-Changes one global setting of `config.ktav`. The whole resulting
+Changes one global setting of `config.ktav` without regenerating the file.
+Unrelated comments and formatting are preserved. If Ktav cannot edit the
+source safely, the file is left untouched. The whole resulting
 configuration is validated exactly as the file is, and nothing is written
 when the validation fails. The valid keys and their values are listed by
 `netivri help config set`; briefly: `listen.bind` (IP address or

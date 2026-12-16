@@ -1,10 +1,10 @@
-# Config format: Ktav 0.8
+# Config format: Ktav 0.9
 
 ## Decision
 
-Local settings are stored in [Ktav](https://github.com/ktav-lang/spec) 0.8,
+Local settings are stored in [Ktav](https://github.com/ktav-lang/spec) 0.9,
 read and written with the official Go binding
-[`github.com/ktav-lang/golang`](https://github.com/ktav-lang/golang) v0.8.1,
+[`github.com/ktav-lang/golang`](https://github.com/ktav-lang/golang) v0.9.0,
 used as is. No own parser.
 
 License: the binding is `MIT OR Apache-2.0`, its dependencies are permissive;
@@ -40,23 +40,19 @@ Consequences:
   and the same round trip as the native library.
 - Only the typed decode (`LoadsInto`) and the rendering of arbitrary structs
   go through `encoding/json` on the Go side, as before.
-- Version pin: the Go module version (0.8.1) selects the spec the binding
+- Version pin: the Go module version (0.9.0) selects the spec the binding
   implements.
 
 ## Usage in netivri
 
 - Read: `pure.LoadsInto(src, &cfg)` into typed structs.
-- Write-back (e.g. the password hash after `init`): whole-file
-  regeneration via `Dumps` over the config struct (deterministic field
-  order) plus a generated header comment, with a mandatory round-trip
-  check: the rendered text is parsed back with `LoadsStrict` and
-  decoded onto the defaults, and must be deeply equal to the input
-  before anything is written. The earlier design — a comment-preserving
-  targeted edit via `FormatSource` — was dropped: it required a
-  structural editor (scope tracking, key-path matching, raw-marker
-  rules) that proved error-prone without the ability to run it
-  locally. Comments are not preserved across rewrites; the header
-  comment says so.
+- Write-back: `Marshal` renders a new file. For existing files, compare the
+  typed renders of the original and intended settings so omitted defaults and
+  normalized lists do not generate unrelated edits. Apply changes to the
+  original text using `pure.EditValueSegments`, `InsertValueSegments` and
+  `RemoveValueSegments`. Ktav cannot append array elements, so growth replaces
+  that array. Never fall back to rewriting the document on edit failure.
+  Reparse the result and check typed equality before atomic replacement.
 - Strict parsing (`LoadsStrict`) for the config file, so lossy numeric
   spellings are rejected instead of silently coerced.
 - Atomic save: temp file in the same directory + rename; file readable by the
@@ -66,4 +62,4 @@ Consequences:
 
 - Config and subscription snapshots load and save with `KTAV_LIB_PATH` pointing
   at nothing: no library is involved.
-- Round trip: netivri renders with `Dumps`, parses back with `LoadsStrict`, decodes onto the defaults and requires deep equality before writing; comments are regenerated, not preserved.
+- Round trip: netivri renders with `Dumps`, parses back with `LoadsStrict`, decodes onto the defaults and requires deep equality before writing; unrelated comments and formatting survive edits.

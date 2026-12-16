@@ -1,13 +1,10 @@
 # Configuration file reference
 
 netivri stores its settings in [Ktav](https://github.com/ktav-lang/spec)
-0.8.0, a plain-text key/value format with `##` whole-line comments and
+0.9.0, a plain-text key/value format with `##` whole-line comments and
 dotted keys (`docs/design/config-ktav.md` records why Ktav was chosen).
 The file is read with the official Go binding
-(`github.com/ktav-lang/golang`) and is safe to edit by hand. When
-netivri needs to persist something (the first `init`, `sub add`,
-`use`, ...), it rewrites the file as a whole: hand-written comments are
-not preserved, so keep personal notes elsewhere.
+(`github.com/ktav-lang/golang`) and is safe to edit by hand. Changes to existing settings preserve unrelated comments and formatting.
 
 ## Location
 
@@ -80,7 +77,7 @@ seconds and applies it; the command itself never restarts anything.
 
 `accounts` is separate from `auth`; either or both may be configured. Account logins are unique, and cannot collide with a non-`init` `auth.login`. The reserved login `init` cannot be used for an account. `exit_country` may be omitted or empty to use the default route; codes are normalized to uppercase when loaded. Shape validation checks two ASCII letters per code, not whether that code represents a real country. Config validation checks the provider's shape only; `up` and the `account` commands check that the named subscriptions exist.
 
-`provider` and `exit_country` may each hold a list: items separated by commas, blanks around a comma ignored, a repeated item kept once. In `exit_country` a `*` item stands for every country the list does not name, nodes of an unknown country included, at its place in the order (`DE,*` is DE first, then everything else; `*` alone is any country). When the file is loaded the lists are rewritten in the canonical form (`DE,NL`, `main,backup`), and the commands store them that way. The order is the priority: the countries first, then, inside a country, the providers (`provider: main,backup` with `exit_country: DE,NL` tries `main` in DE, `backup` in DE, `main` in NL, `backup` in NL). See [`docs/design/accounts.md`](design/accounts.md).
+`provider` and `exit_country` may each hold a list: items separated by commas, blanks around a comma ignored, a repeated item kept once. In `exit_country` a `*` item stands for every country the list does not name, nodes of an unknown country included, at its place in the order (`DE,*` is DE first, then everything else; `*` alone is any country). On load the lists are normalized in memory to the canonical form (`DE,NL`, `main,backup`), and the commands store them that way. The order is the priority: the countries first, then, inside a country, the providers (`provider: main,backup` with `exit_country: DE,NL` tries `main` in DE, `backup` in DE, `main` in NL, `backup` in NL). See [`docs/design/accounts.md`](design/accounts.md).
 
 Account writes validate the entire resulting configuration before saving; validation failures return `CONFIG_INVALID` and persist no changes. Batch account writes are atomic. An account route-to-direct or direct-to-route change applies in place only when at least one account route has stored nodes both before and after, keeping existing connections. The first node-backed route appearing or last disappearing (including the first explicit direct route on a default-only instance), direct-only changes, and changes after the last node-backed route restart the listener. Keeping another account's node-backed route through a flip preserves connections. Adding an account always restarts, as with `account add`; default-node changes retain their usual restart behavior. When adding or changing servers for explicit-direct-only accounts, the listener restarts if the core reports the change unsupported in place; other server transaction errors leave the current configuration running and appear in `status`.
 
@@ -337,7 +334,7 @@ server policy without restarting listeners; existing connections survive.
 Writing `auth.login: init` / `auth.password: init` means "the first
 local client that authenticates fills the field in": the angel hashes
 the supplied password with argon2id and replaces the placeholder in the
-file (the file is rewritten as a whole — comments are not preserved). An
+file. An
 account object's `password: init` similarly accepts a first password for
 that fixed login and stores its argon2id hash. Defaults are safe: `init`
 is only accepted when `listen.bind` is a loopback address, unless
@@ -348,7 +345,7 @@ for a non-loopback bind.
 ## Example
 
 ```ktav
-## netivri configuration — Ktav 0.8.0
+## netivri configuration — Ktav 0.9.0
 ## Values that would otherwise parse as numbers/booleans/null but are
 ## meant as strings use the raw marker `::` (spec § 5.4).
 
@@ -468,28 +465,23 @@ which forces the String type. The strict parser (`LoadsStrict`) rejects
 lossy numeric spellings such as `0x1ED2` or `1_000` for real numbers,
 so nothing is silently coerced.
 
-## How netivri rewrites the file
+## How netivri saves the file
 
-netivri never edits single lines. When it persists a change, it renders
-the whole configuration from its typed state (`Dumps` over the config
-struct, so the field order is deterministic), prepends a generated
-header comment — "managed by netivri, rewritten on change, comments
-are not preserved" — and verifies the result before writing: the
-rendered text must parse back (strict parser) and decode to exactly
-the in-memory configuration, or netivri refuses to write it.
+A new file is rendered from the typed configuration. For an existing file,
+netivri edits only changed values. For example, `netivri config set listen.port 9000`
+changes the port in `listen.port: 7890` without filling in absent defaults.
+Comments, key order and spelling outside the edit stay intact. Ktav can expand
+inline containers when a longer value needs more space.
 
-Consequences:
+Adding an array item replaces that array, not the rest of the file. If an
+edit would discard interior comments or cannot be represented safely, the
+command fails without writing. Move those comments above the array and retry.
+The result must parse strictly and decode to the intended configuration.
 
-- Comments and their order are **not** preserved across rewrites; the
-  only comments in the file are the generated header. Keep notes in a
-  separate file.
 - Values that would otherwise be misread (a password like `123456`)
   are written with Ktav's raw String marker `key:: value` by the
   renderer itself.
-- Fields holding their zero value are omitted where that keeps the
-  file tidy (`omitempty`); identity fields such as `listen.bind`,
-  `listen.port` and `selection.mode` are always written, everything
-  else only when set.
+- New files omit optional fields at their default values.
 - The write is atomic: a 0600 temporary file in the same directory,
   fsynced, renamed over the target; the parent directory is created
   0700.

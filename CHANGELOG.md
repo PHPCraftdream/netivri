@@ -8,6 +8,12 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- Ktav 0.9.0: configuration changes now edit existing source instead of
+  regenerating it. Unrelated formatting and comments survive. Edits that
+  cannot be made safely leave the original file intact.
+
 ## [0.1.1] - 2026-12-13
 
 ### Added

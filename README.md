@@ -339,7 +339,7 @@ command.
   nodes, in priority tiers (countries first, then providers inside a
   country); a sticky group keeps one node per site and re-binds when it
   degrades or never answers for that site. Design notes are in [`docs/design/`](docs/design/).
-- **Configuration:** a Ktav file in the state directory
+- **Configuration:** a Ktav file in the state directory with targeted edits that preserve unrelated comments
   ([`docs/config.md`](docs/config.md)); passwords are stored as argon2id
   hashes.
 
