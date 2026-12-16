@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,13 +12,26 @@ import (
 // rename onto the same target is in flight.
 var saveMu sync.Mutex
 
-// Save renders the configuration with Marshal and writes it atomically.
+// Save edits existing Ktav in memory before committing it atomically.
 func Save(path string, cfg *Config) error {
 	data, err := Marshal(cfg)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, []byte(data))
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	src, err := os.ReadFile(path) //nolint:gosec // G304: operator-selected configuration
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return fmt.Errorf("read config: %w", err)
+	default:
+		data, err = editConfig(string(src), data, cfg)
+		if err != nil {
+			return err
+		}
+	}
+	return writeFileAtomicLocked(path, []byte(data))
 }
 
 // writeFileAtomic writes data to path atomically: a temporary file is
@@ -27,6 +41,10 @@ func Save(path string, cfg *Config) error {
 func writeFileAtomic(path string, data []byte) error {
 	saveMu.Lock()
 	defer saveMu.Unlock()
+	return writeFileAtomicLocked(path, data)
+}
+
+func writeFileAtomicLocked(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create config directory: %w", err)

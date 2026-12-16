@@ -5,11 +5,7 @@ import (
 	"strings"
 )
 
-// managedHeader is prepended to every rendered configuration. The
-// whole file is regenerated on change, so hand-written comments do not
-// survive (Ktav comments occupy a whole line, spec section 3.4).
-const managedHeader = "## Managed by netivri: this file is rewritten on change and comments are not preserved.\n" +
-	"## Keep personal notes in a separate file.\n"
+const managedHeader = "## Managed by netivri.\n"
 
 // Marshal renders the whole configuration with the bindings Dumps
 // (struct fields only, so key order is deterministic) and a header

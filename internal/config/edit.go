@@ -1,0 +1,134 @@
+package config
+
+import (
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+
+	"github.com/ktav-lang/golang/pure"
+)
+
+// Compare typed renders, not the sparse source: omitted defaults, unknown
+// keys and noncanonical spellings are not changes.
+func editConfig(src, target string, cfg *Config) (string, error) {
+	raw, err := pure.LoadsStrict(src)
+	if err != nil {
+		return "", configFromBindingError(err)
+	}
+	original, err := ktavLoadsIntoConfig(src)
+	if err != nil {
+		return "", err
+	}
+	original.normalizeAccountLists()
+	before, err := Marshal(original)
+	if err != nil {
+		return "", err
+	}
+	old, err := pure.Loads(before)
+	if err != nil {
+		return "", configFromBindingError(err)
+	}
+	next, err := pure.Loads(target)
+	if err != nil {
+		return "", configFromBindingError(err)
+	}
+	out, err := editValue(src, nil, raw, old, next)
+	if err != nil {
+		return "", invalid("cannot edit configuration without losing source layout: %s", bindingErrorSummary(err))
+	}
+	if err := ktavLoadsStrict(out); err != nil {
+		return "", configFromBindingError(err)
+	}
+	check, err := ktavLoadsIntoConfig(out)
+	if err != nil {
+		return "", err
+	}
+	check.normalizeAccountLists()
+	if !configEqual(check, cfg) {
+		return "", invalid("the edited configuration does not round-trip")
+	}
+	return out, nil
+}
+
+func editValue(src string, path []string, raw, old, next any) (string, error) {
+	if reflect.DeepEqual(old, next) {
+		return src, nil
+	}
+	if obj, ok := raw.(map[string]any); ok {
+		from, _ := old.(map[string]any)
+		to, object := next.(map[string]any)
+		if object || next == nil {
+			return editObject(src, path, obj, from, to)
+		}
+	}
+	if items, ok := raw.([]any); ok {
+		from, _ := old.([]any)
+		to, array := next.([]any)
+		if array && len(items) == len(from) {
+			return editArray(src, path, items, from, to)
+		}
+	}
+	if next == nil {
+		return pure.RemoveValueSegments(src, path)
+	}
+	return pure.EditValueSegments(src, path, next)
+}
+
+func editObject(src string, path []string, raw, old, next map[string]any) (string, error) {
+	keys := maps.Clone(next)
+	if keys == nil {
+		keys = make(map[string]any)
+	}
+	maps.Copy(keys, old)
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		if reflect.DeepEqual(old[key], next[key]) {
+			continue
+		}
+		child := append(slices.Clone(path), key)
+		var err error
+		if value, exists := raw[key]; exists {
+			src, err = editValue(src, child, value, old[key], next[key])
+		} else if value, adding := next[key]; adding {
+			// A missing section can still have defaults in the typed render.
+			if fields, ok := value.(map[string]any); ok {
+				defaults, _ := old[key].(map[string]any)
+				fields = maps.Clone(fields)
+				maps.DeleteFunc(fields, func(k string, v any) bool { return reflect.DeepEqual(defaults[k], v) })
+				value = fields
+			}
+			src, err = pure.InsertValueSegments(src, child, value)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return src, nil
+}
+
+func editArray(src string, path []string, raw, old, next []any) (string, error) {
+	if len(next) > len(old) {
+		// Ktav cannot insert an array element. Keep the original values
+		// (including unrecognised fields) when appending records.
+		if reflect.DeepEqual(old, next[:len(old)]) {
+			next = slices.Concat(raw, next[len(old):])
+		}
+		return pure.EditValueSegments(src, path, next)
+	}
+	for i := 0; i < len(old); i++ {
+		var err error
+		child := append(slices.Clone(path), strconv.Itoa(i))
+		if len(old) > len(next) && (i == len(next) || !reflect.DeepEqual(old[i], next[i])) {
+			src, err = pure.RemoveValueSegments(src, child)
+			old = slices.Delete(old, i, i+1)
+			raw = slices.Delete(raw, i, i+1)
+			i--
+		} else {
+			src, err = editValue(src, child, raw[i], old[i], next[i])
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return src, nil
+}
