@@ -12,7 +12,18 @@ versions; every such change is listed here.
 
 - Ktav 0.9.0: configuration changes now edit existing source instead of
   regenerating it. Unrelated formatting and comments survive. Edits that
-  cannot be made safely leave the original file intact.
+  cannot be made safely leave the original file intact. The refusal says
+  that the file was not changed and what to do (comments inside the
+  `accounts`, `subscriptions` or `servers` list block adding an item).
+- The header of a file written by 0.1.1 or earlier ("rewritten on change,
+  comments are not preserved") is replaced by `## Managed by netivri.` on
+  the first change that edits the file.
+
+### Fixed
+
+- Adding an item to `accounts`, `subscriptions` or `servers` in the same
+  change that edits another item of that list no longer drops the
+  unrecognised fields of the items that stay.
 
 ## [0.1.1] - 2026-12-13
 

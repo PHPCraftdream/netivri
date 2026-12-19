@@ -9,7 +9,12 @@ import (
 	"strings"
 
 	"github.com/ktav-lang/golang/pure"
+
+	"github.com/PHPCraftdream/netivri/internal/cli"
 )
+
+// The edited source no longer has the shape the edit was planned for.
+var errEditShape = errors.New("edited source changed shape")
 
 // Compare typed renders, not the sparse source: omitted defaults, unknown
 // keys and noncanonical spellings are not changes.
@@ -37,7 +42,10 @@ func editConfig(src, target string, cfg *Config) (string, error) {
 	}
 	out, err := editValue(src, nil, raw, old, next)
 	if err != nil {
-		return "", invalid("cannot edit configuration without losing source layout: %s", bindingErrorSummary(err))
+		return "", editRefused(err)
+	}
+	if out != src {
+		out = refreshHeader(out)
 	}
 	if err := ktavLoadsStrict(out); err != nil {
 		return "", configFromBindingError(err)
@@ -51,6 +59,39 @@ func editConfig(src, target string, cfg *Config) (string, error) {
 		return "", invalid("the edited configuration does not round-trip")
 	}
 	return out, nil
+}
+
+// The messages carry no source text: it may hold logins and passwords.
+func editRefused(err error) *cli.Error {
+	var kerr *pure.Error
+	if errors.As(err, &kerr) && kerr.Class == "EditUnsupported" {
+		e := invalid("the configuration file was not changed: saving would lose its comments or layout (Ktav %s)", kerr.Class)
+		e.Hint = "move comments out of the list or section being changed, or edit config.ktav by hand; see netivri help config"
+		return e
+	}
+	class := "edit failed"
+	if kerr != nil && kerr.Class != "" {
+		class = kerr.Class
+	}
+	return invalid("the configuration file was not changed: Ktav could not edit it (%s)", class)
+}
+
+// Files written before targeted edits start with a header that no longer
+// holds. Only that exact text is replaced, and only when an edit happens.
+const (
+	legacyHeaderLead = "## Managed by netivri: this file is rewritten on change and comments are not preserved."
+	legacyHeaderTail = "## Keep personal notes in a separate file."
+)
+
+func refreshHeader(src string) string {
+	body := strings.TrimPrefix(src, string(rune(0xFEFF)))
+	bom := src[:len(src)-len(body)]
+	for _, eol := range []string{"\r\n", "\n"} {
+		if rest, ok := strings.CutPrefix(body, legacyHeaderLead+eol+legacyHeaderTail+eol); ok {
+			return bom + strings.TrimSuffix(managedHeader, "\n") + eol + rest
+		}
+	}
+	return src
 }
 
 func editValue(src string, path []string, raw, old, next any) (string, error) {
@@ -151,12 +192,19 @@ func insertSetting(src string, path []string, value any) (string, error) {
 
 func editArray(src string, path []string, raw, old, next []any) (string, error) {
 	if len(next) > len(old) {
-		// Ktav cannot insert an array element. Keep the original values
-		// (including unrecognised fields) when appending records.
-		if reflect.DeepEqual(old, next[:len(old)]) {
-			next = slices.Concat(raw, next[len(old):])
+		// Ktav cannot insert an array element. Edit the shared items in place,
+		// then replace the array with its current items (unrecognised fields
+		// included) followed by the new ones.
+		var err error
+		if src, err = editArray(src, path, raw, old, next[:len(old)]); err != nil {
+			return "", err
 		}
-		return pure.EditValueSegments(src, path, next)
+		current, err := valueAt(src, path)
+		items, ok := current.([]any)
+		if err != nil || !ok || len(items) != len(old) {
+			return "", errEditShape
+		}
+		return pure.EditValueSegments(src, path, slices.Concat(items, next[len(old):]))
 	}
 	for i := 0; i < len(old); i++ {
 		var err error
@@ -174,4 +222,28 @@ func editArray(src string, path []string, raw, old, next []any) (string, error) 
 		}
 	}
 	return src, nil
+}
+
+// valueAt parses src and returns the value at path; an array segment is a
+// zero-based index.
+func valueAt(src string, path []string) (any, error) {
+	cur, err := pure.LoadsStrict(src)
+	if err != nil {
+		return nil, err
+	}
+	for _, seg := range path {
+		switch node := cur.(type) {
+		case map[string]any:
+			cur = node[seg]
+		case []any:
+			i, convErr := strconv.Atoi(seg)
+			if convErr != nil || i < 0 || i >= len(node) {
+				return nil, errEditShape
+			}
+			cur = node[i]
+		default:
+			return nil, errEditShape
+		}
+	}
+	return cur, nil
 }

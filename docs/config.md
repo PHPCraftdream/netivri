@@ -334,9 +334,9 @@ server policy without restarting listeners; existing connections survive.
 Writing `auth.login: init` / `auth.password: init` means "the first
 local client that authenticates fills the field in": the angel hashes
 the supplied password with argon2id and replaces the placeholder in the
-file. An
-account object's `password: init` similarly accepts a first password for
-that fixed login and stores its argon2id hash. Defaults are safe: `init`
+file; nothing else in the file is touched. An account object's
+`password: init` similarly accepts a first password for that fixed login
+and stores its argon2id hash. Defaults are safe: `init`
 is only accepted when `listen.bind` is a loopback address, unless
 `auth.allow_init_remote: true`. Once a real credential is stored, later
 connections must match it. Any configured account enables authentication
@@ -473,10 +473,23 @@ changes the port in `listen.port: 7890` without filling in absent defaults.
 Comments, key order and spelling outside the edit stay intact. Ktav can expand
 inline containers when a longer value needs more space.
 
-Adding an array item replaces that array, not the rest of the file. If an
-edit would discard interior comments or cannot be represented safely, the
-command fails without writing. Move those comments above the array and retry.
-The result must parse strictly and decode to the intended configuration.
+Ktav cannot insert an item into an array, so adding an item to `accounts`,
+`subscriptions` or `servers` replaces that array, not the rest of the file.
+The items that stay keep their source, unrecognised fields included, even
+when the same command also changes one of them. If an edit would discard
+comments inside the array or cannot be represented safely, the command fails
+with `CONFIG_INVALID` ("the configuration file was not changed") and writes
+nothing. Move those comments above the array, or edit `config.ktav` by hand,
+and retry. The result must parse strictly and decode to the intended
+configuration.
+
+Files written by netivri 0.1.1 and earlier start with a header that says the
+file is rewritten and comments are not preserved. That is no longer true:
+the first change that edits such a file replaces those two header lines with
+`## Managed by netivri.`. A header you have edited is left alone, and a save
+that changes nothing does not touch the file.
+
+Other properties of a save:
 
 - Values that would otherwise be misread (a password like `123456`)
   are written with Ktav's raw String marker `key:: value` by the
