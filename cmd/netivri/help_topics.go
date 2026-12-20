@@ -1208,9 +1208,10 @@ var helpTopics = []helpTopic{
 			"is not an error: safe defaults apply (proxy on 127.0.0.1:7890, every client address allowed, no " +
 			"authentication, manual selection). Every command that changes settings writes this file; a running " +
 			"angel notices and applies the change by itself within a few seconds.\n\n" +
-			"The file is Ktav, a plain-text key/value format, and safe to edit by hand. But netivri rewrites the " +
-			"whole file whenever it persists a change, so hand-written comments are not preserved; keep notes in " +
-			"a separate file.\n\n" +
+			"The file is Ktav, a plain-text key/value format, and safe to edit by hand. Changes preserve " +
+			"unrelated comments and formatting. If Ktav cannot edit the file safely, it stays unchanged and " +
+			"the command fails with CONFIG_INVALID; comments inside the accounts, subscriptions or servers " +
+			"list block adding an item to it, so move them above the list.\n\n" +
 			"The keys: listen.bind is the address the proxy binds (default 127.0.0.1), listen.port the port " +
 			"(default 7890, 1 to 65535), listen.allowed_clients which client addresses may connect (see below). " +
 			"auth.login and auth.password turn proxy authentication on; either both or neither. auth.password is " +

@@ -1,5 +1,5 @@
 // Package config loads, validates and edits the netivri configuration
-// file, written in Ktav 0.8.0 (docs/config.md).
+// file, written in Ktav 0.9.0 (docs/config.md).
 package config
 
 import (

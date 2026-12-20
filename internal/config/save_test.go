@@ -55,20 +55,12 @@ func TestWriteFileAtomicCreatesMissingDir(t *testing.T) {
 }
 
 // Concurrent Save calls to one path: the final file must be exactly
-// one of the rendered configurations (rename is atomic) and no temp
+// one complete configuration (layout depends on write order) and no temp
 // files remain.
 func TestSaveConcurrentWriters(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.ktav")
 	cfgs := []*Config{Default(), fullConfig(), remoteInitBaseline()}
-	contents := make([]string, len(cfgs))
-	for i, cfg := range cfgs {
-		doc, err := Marshal(cfg)
-		if err != nil {
-			t.Fatalf("Marshal %d: %v", i, err)
-		}
-		contents[i] = doc
-	}
 	errs := make(chan error, len(cfgs))
 	var wg sync.WaitGroup
 	for _, cfg := range cfgs {
@@ -85,20 +77,17 @@ func TestSaveConcurrentWriters(t *testing.T) {
 			t.Fatalf("concurrent Save: %v", err)
 		}
 	}
-	got, err := os.ReadFile(filepath.Clean(path))
+	got, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	matched := false
-	for _, c := range contents {
-		if string(got) == c {
-			matched = true
+	for _, cfg := range cfgs {
+		if configEqual(got, cfg) {
+			assertNoTempFiles(t, dir)
+			return
 		}
 	}
-	if !matched {
-		t.Fatalf("final content is not one of the rendered configurations")
-	}
-	assertNoTempFiles(t, dir)
+	t.Fatal("final file mixes concurrent configurations")
 }
 
 // POSIX file mode: readable and writable by the owner only.
