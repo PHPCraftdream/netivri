@@ -524,6 +524,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Run it in an emulator
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

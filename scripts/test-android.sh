@@ -21,8 +21,10 @@ adb push "${bin}" "${dir}/netivri" > /dev/null
 on_device chmod 755 netivri
 on_device ./netivri version --json
 
-on_device "NETIVRI_LOG_STDERR=1 nohup ./netivri up --foreground --port ${port} --home home --json \
-  > up.json 2> up.log < /dev/null &"
+# Not through on_device: "cd && command &" would leave a subshell that holds the
+# output of adb open, and adb would never return.
+adb shell "cd ${dir}; NETIVRI_LOG_STDERR=1 nohup ./netivri up --foreground --port ${port} \
+  --home home --json > up.json 2> up.log < /dev/null &"
 trap 'on_device cat up.json up.log || true' ERR
 
 for _ in $(seq 1 30); do
