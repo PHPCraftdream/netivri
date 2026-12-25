@@ -6,7 +6,11 @@
 # Usage: scripts/test-android.sh {BINARY}
 set -euo pipefail
 
-bin="${1:?usage: test-android.sh {BINARY}}"
+if [ $# -ne 1 ]; then
+  echo "usage: test-android.sh {BINARY}" >&2
+  exit 2
+fi
+bin="$1"
 dir=/data/local/tmp/netivri-test
 port=7891
 

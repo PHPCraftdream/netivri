@@ -7,8 +7,12 @@
 # Environment: ANDROID_NDK_HOME or ANDROID_NDK_LATEST_HOME, VERSION (optional).
 set -euo pipefail
 
-arch="${1:?usage: build-android.sh {arm64|arm|amd64|386} {OUTPUT}}"
-out="${2:?usage: build-android.sh {arm64|arm|amd64|386} {OUTPUT}}"
+if [ $# -ne 2 ]; then
+  echo "usage: build-android.sh {arm64|arm|amd64|386} {OUTPUT}" >&2
+  exit 2
+fi
+arch="$1"
+out="$2"
 api=24
 ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:?no Android NDK found}}"
 
