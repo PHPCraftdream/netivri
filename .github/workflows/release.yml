@@ -98,6 +98,43 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Apps ship these binaries inside their own package. The artifact name keeps
+  # them out of the "dist-*" downloads that npm and the installers use.
+  build-android:
+    name: build android/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [arm64, arm, amd64, '386']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build and archive
+        env:
+          GOARCH_ANDROID: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          VERSION=0.0.0-dryrun
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          export VERSION
+          name="netivri_${VERSION}_android_${GOARCH_ANDROID}"
+          mkdir -p "pkg/${name}" dist
+          bash scripts/build-android.sh "${GOARCH_ANDROID}" "pkg/${name}/netivri"
+          GOOS=android GOARCH="${GOARCH_ANDROID}" CGO_ENABLED=1 \
+            bash scripts/collect-licenses.sh "pkg/${name}/THIRD_PARTY_LICENSES"
+          cp LICENSE README.md "pkg/${name}/"
+          tar -czf "dist/${name}.tar.gz" -C pkg "${name}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+
   npm-packages:
     name: npm packages
     needs: build
@@ -746,7 +783,7 @@ jobs:
 
   publish:
     name: checksums and release
-    needs: [build, linux-packages, npm-packages, install-test, alpine-test, licenses]
+    needs: [build, build-android, linux-packages, npm-packages, install-test, alpine-test, licenses]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -760,6 +797,12 @@ jobs:
           path: artifacts
           merge-multiple: true
           pattern: dist-*
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+          pattern: android-*
 
       - uses: actions/download-artifact@v8
         with:

@@ -3,8 +3,8 @@
 # key=value lines for $GITHUB_OUTPUT:
 #   packages=...        Go packages to test: "./..." for everything, a list of
 #                       ./dir patterns, or empty when nothing needs a test
-#   full=true|false     true when everything runs (coverage floors, npm and
-#                       linux-static checks run only then)
+#   full=true|false     true when everything runs (coverage floors, npm,
+#                       linux-static and android checks run only then)
 #   run=                -run regex (manual runs only)
 #   os=all              all, ubuntu, windows or macos (manual runs only)
 #   matrix_os=[...]     runners of the unit and integration jobs (JSON)

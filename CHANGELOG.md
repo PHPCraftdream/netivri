@@ -8,6 +8,11 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- Android binaries (`arm64`, `arm`, `amd64`, `386`) in the release, for apps
+  that run netivri as a child process. See docs/release.md.
+
 ### Changed
 
 - Ktav 0.9.0: configuration changes now edit existing source instead of
