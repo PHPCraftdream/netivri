@@ -91,6 +91,7 @@ The `.deb`, `.rpm` and npm tarball installs are.
 | Linux | amd64, arm64 | glibc and musl (Alpine); the binary is static |
 | macOS (darwin) | amd64, arm64 | |
 | Windows | amd64, arm64 | PowerShell 5.1 or 7 |
+| Android 7 or newer | arm64, arm, amd64, 386 | release archives only, for apps that ship netivri inside their package; see [docs/release.md](release.md) |
 
 The Linux binary is a static Go build (`CGO_ENABLED=0`, checked in the release
 workflow), so the same file runs on glibc and musl distributions. The release

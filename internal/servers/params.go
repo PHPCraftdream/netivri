@@ -1,5 +1,11 @@
 package servers
 
+import "math"
+
+// maxBandwidth is the largest Mbit/s value whose bits per second fit an int64;
+// on 32-bit systems the int of the prompt is the tighter limit.
+const maxBandwidth = min(math.MaxInt64/1_000_000, math.MaxInt)
+
 // Parameter describes a supported, non-secret configuration option.
 type Parameter struct {
 	Name, Label, Description, Default, Kind string
@@ -49,8 +55,8 @@ var parameterMetadata = map[string]ProtocolMetadata{
 		parameter("sni", "Server name", "Advanced option; empty uses localhost as the effective TLS server name."), parameter("cert_file", "Certificate file", "Advanced option; leave empty to use generated TLS certificate material; specify together with key_file."),
 		{Name: "key_file", Label: "Private key file", Description: "Advanced option; leave empty to use generated TLS key material; specify together with cert_file.", Kind: "text", Secret: true},
 		{Name: "obfs", Label: "Obfuscation", Description: "Advanced option; empty disables Salamander obfuscation.", Kind: "choice", Choices: []string{"salamander"}},
-		{Name: "up", Label: "Upload bandwidth", Description: "Advanced option; empty omits the upload bandwidth limit.", Kind: "number", Min: 1, Max: 9223372036854},
-		{Name: "down", Label: "Download bandwidth", Description: "Advanced option; empty omits the download bandwidth limit.", Kind: "number", Min: 1, Max: 9223372036854},
+		{Name: "up", Label: "Upload bandwidth", Description: "Advanced option; empty omits the upload bandwidth limit.", Kind: "number", Min: 1, Max: maxBandwidth},
+		{Name: "down", Label: "Download bandwidth", Description: "Advanced option; empty omits the download bandwidth limit.", Kind: "number", Min: 1, Max: maxBandwidth},
 	}},
 	"mieru": {Label: "Mieru", Description: "TCP multi-account protocol.", PublicHost: publicHostParameter, Parameters: []Parameter{
 		// Default from internal/servers/mieru.go:201.

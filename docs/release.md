@@ -8,8 +8,8 @@
    section and stops at the first step when it is missing or empty.
 3. Tag and push: `git tag vX.Y.Z`, then push the tag to `origin`.
 4. The `release` workflow then
-   - builds six archives (windows/linux/darwin x amd64/arm64) and the six
-     platform npm packages plus the main one;
+   - builds six archives (windows/linux/darwin x amd64/arm64), four more for
+     Android, and the six platform npm packages plus the main one;
    - installs them on Linux, macOS and Windows (installers and `npm i -g`);
    - runs the dependency license check (`scripts/check-licenses.sh`);
    - generates `SHA256SUMS` and attests the build provenance of the archives;
@@ -114,6 +114,28 @@ npm audit signatures
 The archive holds no native library: the Ktav Go binding runs its pure-Go
 backend inside the binary (see `docs/design/config-ktav.md`), so nothing is
 loaded, downloaded or fetched at run time.
+
+The four `netivri_{VERSION}_android_{GOARCH}.tar.gz` archives (`arm64`, `arm`,
+`amd64`, `386`) are for apps that ship netivri inside their own package. They
+are the only binaries built with cgo (`scripts/build-android.sh`, Android NDK,
+Android 7 or newer): without it there is no DNS on Android. An app ships the
+binary as a native library, because its native library directory is the only
+place Android lets it run from:
+
+- the file goes to `jniLibs/{ABI}/` under a name of the form `lib{NAME}.so`
+  (`libnetivri.so`, for example); Android does not extract other names. The
+  ABIs are `arm64-v8a` (`arm64`), `armeabi-v7a` (`arm`), `x86_64` (`amd64`) and
+  `x86` (`386`);
+- the app sets `packaging { jniLibs { useLegacyPackaging = true } }`
+  (`android:extractNativeLibs="true"` in the manifest), otherwise the file stays
+  inside the APK and cannot be started;
+- the app starts `{nativeLibraryDir}/libnetivri.so up --foreground --home {DIR}`
+  with a directory of its own, such as one below `filesDir`.
+
+CI runs the `386` binary on Android 7 and the `amd64` one on Android 14 in an
+emulator, from the `adb` shell. The ARM binaries are built but not run, and a
+start from inside an app is not covered. No npm package or installer carries
+these binaries.
 
 Beside the archives the release carries `SHA256SUMS`, the installers
 (`install.sh`, `install.ps1`), the Linux packages (`.deb`, `.rpm`, built by

@@ -8,6 +8,13 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-25
+
+### Added
+
+- Android binaries (`arm64`, `arm`, `amd64`, `386`) in the release, for apps
+  that run netivri as a child process. See docs/release.md.
+
 ### Changed
 
 - Ktav 0.9.0: configuration changes now edit existing source instead of
@@ -21,6 +28,8 @@ versions; every such change is listed here.
 
 ### Fixed
 
+- The program compiles for 32-bit systems: the upper limit of the Hysteria 2
+  bandwidth options did not fit their integer type there.
 - Adding an item to `accounts`, `subscriptions` or `servers` in the same
   change that edits another item of that list no longer drops the
   unrecognised fields of the items that stay.

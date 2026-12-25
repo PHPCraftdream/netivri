@@ -87,7 +87,9 @@ as a budget that only goes down. See [`design/parity.md`](design/parity.md).
   secret scan).
 - **Table-driven** tests where the cases are natural.
 - **No real internet.** Anything network-facing is tested against a local
-  fake HTTP/SOCKS server on loopback.
+  fake HTTP/SOCKS server on loopback. The one exception is the `android` CI job
+  (`scripts/test-android.sh`): it requests `https://example.org/` through the
+  proxy, because the DNS of the device can only be checked with a real name.
 - **No secrets in test output.** Never print subscription URLs or tokens;
   fake credentials only.
 - **Ktav is pure Go.** Tests that read or write Ktav need no native library,
@@ -123,9 +125,9 @@ packages from the diff (`setup` job, its choice is in the job summary):
 - the diff is unknown (a new branch, a forced push): everything.
 
 A manual run of the `CI` workflow (Actions, *Run workflow*) uses the inputs
-above and defaults to everything. The coverage floors, the npm checks and the
-static Linux builds run only when everything runs (they need the whole
-suite); `lint` (gofmt, go vet, golangci-lint with zero findings allowed, and the
+above and defaults to everything. The coverage floors, the npm checks, the
+static Linux builds and the `android` job run only when everything runs (they
+need the whole suite); `lint` (gofmt, go vet, golangci-lint with zero findings allowed, and the
 license checks) always runs. `scripts/test-ci-scope.sh` (in `lint`) tests the
 selection.
 
