@@ -8,6 +8,8 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-25
+
 ### Added
 
 - Android binaries (`arm64`, `arm`, `amd64`, `386`) in the release, for apps

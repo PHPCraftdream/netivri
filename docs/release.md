@@ -118,10 +118,24 @@ loaded, downloaded or fetched at run time.
 The four `netivri_{VERSION}_android_{GOARCH}.tar.gz` archives (`arm64`, `arm`,
 `amd64`, `386`) are for apps that ship netivri inside their own package. They
 are the only binaries built with cgo (`scripts/build-android.sh`, Android NDK,
-Android 7 or newer): without it there is no DNS on Android. An app puts the
-binary into its native library directory, the only place Android lets it run
-from, and starts it with `up --foreground --home {DIR}`. No npm package or
-installer carries them.
+Android 7 or newer): without it there is no DNS on Android. An app ships the
+binary as a native library, because its native library directory is the only
+place Android lets it run from:
+
+- the file goes to `jniLibs/{ABI}/` under a name of the form `lib{NAME}.so`
+  (`libnetivri.so`, for example); Android does not extract other names. The
+  ABIs are `arm64-v8a` (`arm64`), `armeabi-v7a` (`arm`), `x86_64` (`amd64`) and
+  `x86` (`386`);
+- the app sets `packaging { jniLibs { useLegacyPackaging = true } }`
+  (`android:extractNativeLibs="true"` in the manifest), otherwise the file stays
+  inside the APK and cannot be started;
+- the app starts `{nativeLibraryDir}/libnetivri.so up --foreground --home {DIR}`
+  with a directory of its own, such as one below `filesDir`.
+
+CI runs the `386` binary on Android 7 and the `amd64` one on Android 14 in an
+emulator, from the `adb` shell. The ARM binaries are built but not run, and a
+start from inside an app is not covered. No npm package or installer carries
+these binaries.
 
 Beside the archives the release carries `SHA256SUMS`, the installers
 (`install.sh`, `install.ps1`), the Linux packages (`.deb`, `.rpm`, built by

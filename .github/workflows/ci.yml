@@ -488,8 +488,8 @@ jobs:
           SCRIPT
           docker run --rm -v "${GITHUB_WORKSPACE}:/w" alpine:3 sh /w/alpine-smoke.sh
 
-  # The Android binaries are linked by the NDK, and the emulator runs one: an
-  # app starts it as a child process, so nothing else covers it.
+  # The Android binaries are linked by the NDK, and the emulator runs two of
+  # them: an app starts one as a child process, so nothing else covers it.
   android:
     needs: setup
     if: needs.setup.outputs.full == 'true'
@@ -523,7 +523,17 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run it in an emulator
+      # The oldest supported Android, and a 32-bit binary at the same time.
+      - name: Run the 32-bit one on Android 7
+        timeout-minutes: 12
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          arch: x86
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/test-android.sh build/android/386/netivri
+
+      - name: Run the 64-bit one on Android 14
         timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:

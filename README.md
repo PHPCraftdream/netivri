@@ -121,7 +121,8 @@ Upgrade with `npm i -g @netivri/proxy@latest`, remove with `npm rm -g @netivri/p
 You can also download an archive from [GitHub Releases](https://github.com/PHPCraftdream/netivri/releases)
 and check it against `SHA256SUMS`. Options, upgrading while netivri runs and
 the supported platforms (Linux on glibc and musl, such as Alpine; macOS; Windows) are in
-[`docs/install.md`](docs/install.md).
+[`docs/install.md`](docs/install.md). For apps that ship netivri inside their own
+package there are Android archives too ([`docs/release.md`](docs/release.md)).
 
 `go install` does not work: the module vendors Mihomo through a `replace`
 directive.
