@@ -26,6 +26,8 @@ versions; every such change is listed here.
 
 ### Fixed
 
+- The program compiles for 32-bit systems: the upper limit of the Hysteria 2
+  bandwidth options did not fit their integer type there.
 - Adding an item to `accounts`, `subscriptions` or `servers` in the same
   change that edits another item of that list no longer drops the
   unrecognised fields of the items that stay.
