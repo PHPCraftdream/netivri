@@ -198,9 +198,11 @@ func TestUnregisteredKeyIsRefused(t *testing.T) {
 func TestPlainRequestsAreRefused(t *testing.T) {
 	for _, loopback := range []bool{true, false} {
 		user, transport := inMemory(t, loopback)
+		// The client hands the refusal of the server over as the answer.
 		for _, mode := range []client.Encryption{"", "off"} {
-			if body, err := who(t, user.client(t, transport, mode)); err == nil {
-				t.Fatalf("loopback %v, mode %q: a plain request got %s", loopback, mode, body)
+			body, err := who(t, user.client(t, transport, mode))
+			if strings.Contains(body, "caller:") || err == nil && !strings.Contains(body, "encryption_required") {
+				t.Fatalf("loopback %v, mode %q: a plain request got %s (%v)", loopback, mode, body, err)
 			}
 		}
 		body, err := who(t, user.client(t, transport, "required"))

@@ -31,8 +31,6 @@ var dualScenarios = map[string]func(t *testing.T){}
 // dual run, each with the reason: they change nothing that is stored, or the
 // effect is a running process and not a file.
 var dualNoScenario = map[string]string{
-	"mcp-jack.status":    "read-only",
-	"mcp-jack.list":      "read-only",
 	"mcp-jack.add":       "writes a random key, so two runs never give the same file; the screen test runs it through the same operation",
 	"mcp-jack.import":    "needs a public key made for the run; the screen test runs it through the same operation",
 	"mcp-jack.remove":    "needs a listed user made with a random key; the screen test runs it through the same operation",

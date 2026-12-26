@@ -26,7 +26,7 @@ func testState() State {
 }
 
 func stateExists(home string) bool {
-	_, err := os.Stat(StatePath(home))
+	_, err := os.Stat(StatePath(home)) //nolint:gosec // G703: home is the temporary directory of a test
 	return err == nil
 }
 

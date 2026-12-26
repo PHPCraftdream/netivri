@@ -82,10 +82,10 @@ var parityCatalog = []capability{
 	{ID: "service.foreground", CLI: []string{"up --foreground"},
 		Exempt: []exemption{permanent("tui", "running in the foreground ties the angel to a terminal; the shell is itself a foreground program")}},
 	{ID: "service.down", CLI: []string{"down"}, TUI: []string{"service/stop"}},
-	{ID: "service.status", CLI: []string{"status", "status --full", "status --watch", "status --interval"}, TUI: []string{"service/list"}},
+	// The Service screen's list shows the angel and, in its mcp-jack entry, that
+	// server and its users.
+	{ID: "service.status", CLI: []string{"status", "status --full", "status --watch", "status --interval", "mcp-jack status", "mcp-jack list"}, TUI: []string{"service/list"}},
 	{ID: "service.doctor", CLI: []string{"doctor"}, TUI: []string{"service/checks"}},
-	{ID: "mcp-jack.status", CLI: []string{"mcp-jack status"}, TUI: []string{"service/list"}},
-	{ID: "mcp-jack.list", CLI: []string{"mcp-jack list"}, TUI: []string{"service/list"}},
 	{ID: "mcp-jack.add", CLI: []string{"mcp-jack add", "mcp-jack add --out", "mcp-jack add --url"}, TUI: []string{"service/mcp-jack-add"}},
 	{ID: "mcp-jack.import", CLI: []string{"mcp-jack import", "mcp-jack import --public", "mcp-jack import --public-key", "mcp-jack import --url"}, TUI: []string{"service/mcp-jack-import"}},
 	{ID: "mcp-jack.remove", CLI: []string{"mcp-jack rm"}, TUI: []string{"service/mcp-jack-remove"}},
