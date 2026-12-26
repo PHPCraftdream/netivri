@@ -632,7 +632,9 @@ jobs:
 
       - name: Register QEMU for arm64
         if: matrix.arch == 'arm64'
-        run: docker run --privileged --rm tonistiigi/binfmt --install arm64
+        run: |
+          bash scripts/docker-pull.sh tonistiigi/binfmt
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
 
       # The archive, then the installer (which downloads over file://, so it
       # needs curl and the checksum file the publish job would write).
@@ -662,6 +664,7 @@ jobs:
           /tmp/inst/bin/netivri version
           /tmp/inst/bin/netivri sub list --home /tmp/home
           SCRIPT
+          bash scripts/docker-pull.sh --platform "linux/${ARCH}" alpine:3
           docker run --rm --platform "linux/${ARCH}" -e VER -e ARCH -v "${GITHUB_WORKSPACE}:/w" -w /w alpine:3 sh alpine-archive.sh
 
       # The launcher resolves the platform package with Node on musl.
@@ -681,6 +684,7 @@ jobs:
           node "${launcher}" version
           node "${launcher}" sub list --home /tmp/home
           SCRIPT
+          bash scripts/docker-pull.sh --platform "linux/${ARCH}" node:20-alpine
           docker run --rm --platform "linux/${ARCH}" -e VER -e PLAT="${plat}" -v "${GITHUB_WORKSPACE}:/w" -w /w node:20-alpine sh alpine-npm.sh
 
   # .deb and .rpm of the Linux archives. The amd64 packages are installed and
@@ -750,6 +754,7 @@ jobs:
           VER="${{ steps.version.outputs.version }}"
           # The .rpm is unsigned (the checksums and the build provenance vouch for
           # it) and current rpm refuses an unsigned package unless told otherwise.
+          bash scripts/docker-pull.sh fedora:latest
           docker run --rm -v "${PWD}/linux-pkgs:/pkgs:ro" fedora:latest sh -euc "
             rpm -i --nosignature /pkgs/netivri_${VER}_linux_amd64.rpm
             netivri version
