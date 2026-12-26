@@ -1033,7 +1033,8 @@ The users of the mcp-jack server, part of the running angel and off until
 `mcp-jack.port` is set ([design/mcp-jack.md](design/mcp-jack.md)). It is not a
 plain MCP server: a plain MCP client cannot connect, the client has to speak
 mcp-jack, and every connection is encrypted. The users are `mcp-jack.users` of
-`config.ktav` ([config.md](config.md#mcp-jack-server)).
+`config.ktav` ([config.md](config.md#mcp-jack-server)). `netivri help mcp-jack`
+is the setup guide: server, key, client and the tools of every level.
 
 - `mcp-jack status` reports `enabled`, `bind`, `port`, `access`, `url` and
   `encryption` (always `required`, while the server is on), `angel` (whether one

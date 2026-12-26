@@ -33,7 +33,8 @@ const helpSummary = "local proxy service for provider subscriptions"
 const helpIntro = "netivri keeps a local proxy running on one port (SOCKS5, SOCKS4 and HTTP) and " +
 	"routes each login through the provider and exit country you choose. Every command prints " +
 	"one document in Ktav, or in JSON with --json, so it works the same in a terminal, in scripts " +
-	"and for AI agents."
+	"and for AI agents. To let an agent control the running proxy remotely, see " +
+	"`netivri help mcp-jack`."
 
 var helpOverviewUsage = []string{
 	"netivri {COMMAND} [{ARGUMENTS}] [flags]",
@@ -1132,12 +1133,87 @@ var helpTopics = []helpTopic{
 	},
 
 	{
-		Name:        "mcp-jack",
-		Summary:     "Remote control of the proxy through mcp-jack",
-		Usage:       []string{"netivri mcp-jack {status|add|import|list|rm} [arguments]"},
-		Description: "The angel can serve an mcp-jack server with which an agent, a script or another computer sees the status and the open connections, reads and searches the log and, if allowed, closes connections, restarts or stops the proxy and changes accounts, subscriptions, servers and settings. It is not a plain MCP server: a plain MCP client cannot connect to it, the client has to speak mcp-jack (ssjack, for example). Every connection is encrypted. These commands manage who may call it: the users of mcp-jack.users in config.ktav.",
-		Examples:    []helpExample{{"Is it on, and where", "netivri mcp-jack status"}},
-		SeeAlso:     []string{"config set"},
+		Name:    "mcp-jack",
+		Summary: "Remote control of the proxy through mcp-jack: setup guide",
+		Usage:   []string{"netivri mcp-jack {status|add|import|list|rm} [arguments]"},
+		Description: "With mcp-jack an agent, a script or another computer controls the running proxy: status, open " +
+			"connections, the log and, by access level, closing connections, restart, stop and changes of accounts, " +
+			"subscriptions, servers and settings. The server is part of the angel and off until you set it up on " +
+			"this command line. It is NOT a plain MCP server: a plain MCP client cannot connect to it directly. " +
+			"Every request is signed with the key of a user and every connection is encrypted; the client has to " +
+			"speak mcp-jack (https://github.com/PHPCraftdream/mcp-jack): jack bridge, ssjack or an mcp-jack SDK. " +
+			"These commands manage who may call the server: the users of mcp-jack.users in config.ktav.\n\n" +
+			"Step 1, the server: set mcp-jack.port, choose mcp-jack.access (read, operate or configure; the tools " +
+			"of each are in the notes) and let the proxy run. It listens on 127.0.0.1 unless mcp-jack.bind is set.\n\n" +
+			"Step 2, a key for the client: netivri mcp-jack add {NAME} --out {FILE} --json. Keep url, audience, " +
+			"server_public_key and server_kid of the answer: the client needs them. The file holds the private " +
+			"key: never print it or send it over an open channel.\n\n" +
+			"Step 3, the client: see the examples for Linux and macOS, for Windows and for another computer.\n\n" +
+			"Step 4, check: netivri mcp-jack status shows listen, and netivri logs shows a line " +
+			"mcp-jack call user={NAME} tool={TOOL} for every call.",
+		Examples: []helpExample{
+			{"Step 1: turn the server on and let the proxy run",
+				"netivri config set mcp-jack.port 7895\n" +
+					"netivri config set mcp-jack.access operate\n" +
+					"netivri up\n" +
+					"netivri mcp-jack status --json"},
+			{"Step 2: a key in a directory only you can read",
+				"mkdir -m 700 ~/netivri-agent\n" +
+					"netivri mcp-jack add agent --out ~/netivri-agent/agent.credential --json"},
+			{"Step 3 on Linux and macOS: install jack (needs Go) and write ~/netivri-agent/bridge.json, mode 0600, with the values of step 2; paths are absolute",
+				"go install github.com/PHPCraftdream/mcp-jack/cmd/jack@v0.1.0\n" +
+					"{\n" +
+					"  \"version\": 1,\n" +
+					"  \"endpoint\": \"{URL}\",\n" +
+					"  \"aud\": \"{AUDIENCE}\",\n" +
+					"  \"server_public_key\": \"{SERVER_PUBLIC_KEY}\",\n" +
+					"  \"server_kid\": \"{SERVER_KID}\",\n" +
+					"  \"key_file\": \"/home/{USER}/netivri-agent/agent.credential\",\n" +
+					"  \"key_format\": \"credential\",\n" +
+					"  \"call_timeout_ms\": 30000,\n" +
+					"  \"encryption\": \"required\"\n" +
+					"}"},
+			{"Then give the bridge to the MCP client as a stdio server, here Claude Code; jack bridge needs a client that speaks MCP 2025-11-25",
+				"claude mcp add netivri -- jack bridge --config ~/netivri-agent/bridge.json"},
+			{"Step 3 on Windows, where jack bridge does not run: a person imports the key into ssjack (https://github.com/PHPCraftdream/ssjack) once, with the vault password, then starts the agent through ssjack and marks the connection",
+				"ssjack jack import --server proxy --account agent --create \\\n" +
+					"    --key-file agent.credential --encryption required\n" +
+					"ssjack run claude"},
+			{"A client on another computer: listen on a network address of this one and name it in the key",
+				"netivri config set mcp-jack.bind 192.0.2.10\n" +
+					"netivri mcp-jack add laptop --out laptop.credential --url http://192.0.2.10:7895/mcp-jack"},
+			{"Or keep 127.0.0.1 and forward the port over SSH, run on the computer of the client",
+				"ssh -L 7895:127.0.0.1:7895 {USER}@{HOST}"},
+			{"Take the access away, or turn the server off",
+				"netivri mcp-jack rm agent\n" +
+					"netivri config set mcp-jack.port none"},
+		},
+		Notes: []string{
+			"Tools of read: netivri_status, netivri_account_list, netivri_account_show, netivri_provider_list, " +
+				"netivri_provider_countries, netivri_node_list, netivri_server_protocols, netivri_server_list, " +
+				"netivri_server_show, netivri_stats, netivri_config_get, netivri_doctor, netivri_log, " +
+				"netivri_log_search, netivri_connections.",
+			"operate adds: netivri_provider_refresh, netivri_diag_dial, netivri_connection_close, " +
+				"netivri_node_probe, netivri_restart.",
+			"configure adds: netivri_provider_add, netivri_provider_preview, netivri_provider_set, " +
+				"netivri_provider_set_hops, netivri_provider_rename, netivri_provider_remove, netivri_account_add, " +
+				"netivri_account_clone, netivri_account_set_provider, netivri_account_set_country, " +
+				"netivri_account_set_exit, netivri_account_set_clients, netivri_account_set_hops, " +
+				"netivri_account_remove, netivri_server_add, netivri_server_update, netivri_server_rotate, " +
+				"netivri_server_remove, netivri_config_set, netivri_down. netivri_down needs confirm: true and " +
+				"stops this server too: only netivri up on the machine brings it back.",
+			"A tool takes the arguments its list shows and answers with the data of the command of the same " +
+				"kind; errors are CODE: message (hint). An answer over 56 KiB is refused with TOO_LARGE: narrow it " +
+				"with the arguments.",
+			"Never through the server: the mcp-jack.* settings and users, client links (netivri server link) " +
+				"and reading passwords or subscription URLs (they can be set, never read).",
+			"If it does not work: netivri mcp-jack status says in error why the server does not listen. " +
+				"encryption_required means the client does not encrypt. A refused key has to be listed by " +
+				"netivri mcp-jack list, and the client has to pin server_public_key and server_kid of this state " +
+				"directory. A refused Host (403): use the address exactly as in url. jack bridge wants its " +
+				"configuration and key with mode 0600 in a directory with mode 0700.",
+		},
+		SeeAlso: []string{"mcp-jack add", "mcp-jack status", "config set", "logs"},
 	},
 	{
 		Name:    "mcp-jack status",

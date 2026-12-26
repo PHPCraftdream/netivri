@@ -4,6 +4,7 @@
 package mcpjackserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -78,7 +79,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		// Every connection is encrypted, on the loopback address too.
 		Encryption: jackserver.EncryptionRequired,
 		Sessions:   jackserver.SessionLimits{PerKey: maxSessions},
-	}, cfg.Handler)
+	}, singleLine(cfg.Handler))
 	if err != nil {
 		return nil, fmt.Errorf("mcp-jack handler: %w", err)
 	}
@@ -125,6 +126,33 @@ func (s *Server) Close() error {
 	}
 	return err
 }
+
+// singleLine drops the line break an answer ends with: `jack bridge` refuses an
+// answer that holds one, and the signature covers the body as it is sent.
+func singleLine(next http.Handler) http.Handler {
+	if next == nil {
+		return nil // the verifier refuses it
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		held := &heldResponse{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(held, r)
+		body := bytes.TrimRight(held.body.Bytes(), "\r\n")
+		w.Header().Del("Content-Length")
+		w.WriteHeader(held.status)
+		_, _ = w.Write(body)
+	})
+}
+
+// heldResponse keeps an answer until it is complete.
+type heldResponse struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (h *heldResponse) WriteHeader(status int) { h.status = status }
+
+func (h *heldResponse) Write(p []byte) (int, error) { return h.body.Write(p) }
 
 // whoAmIOnly serves jack.whoami and no other jack.* tool: users are managed by
 // the commands on this machine only.
