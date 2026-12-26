@@ -27,7 +27,9 @@ var mcpJackListen = func(cfg mcpjackserver.Config) (mcpJackListener, error) {
 // mcpJackService keeps the mcp-jack server of the angel as the settings say: off,
 // or on one address with one access level.
 type mcpJackService struct {
-	home        string
+	home string
+	// proxy is what the tools do to this angel.
+	proxy       mcpJackProxy
 	logf, warnf logFunc
 
 	// changing serialises apply and close. It is held while a server stops,
@@ -49,7 +51,10 @@ func (m *mcpJackService) apply(cfg *config.Config) {
 	defer m.changing.Unlock()
 	settings := cfg.MCPJackSettings()
 	m.mu.Lock()
-	same := settings == m.settings && (m.srv != nil || !settings.Enabled())
+	// The users are read from the file for every request: only what the server
+	// listens on and allows restarts it.
+	same := settings.Port == m.settings.Port && settings.Bind == m.settings.Bind &&
+		settings.Access == m.settings.Access && (m.srv != nil || !settings.Enabled())
 	m.mu.Unlock()
 	if m.closed || same {
 		return
@@ -82,7 +87,7 @@ func (m *mcpJackService) start(settings config.MCPJack) (mcpJackListener, error)
 		Audience: mcpjackauth.Audience,
 		Key:      key,
 		Users:    store.Registry(),
-		Handler:  newMCPJackHandler(m.home, settings.EffectiveAccess(), m.logf),
+		Handler:  newMCPJackHandler(m.home, settings.EffectiveAccess(), m.logf, m.proxy),
 	})
 	if err != nil {
 		return nil, err

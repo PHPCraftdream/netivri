@@ -2,16 +2,22 @@ package main
 
 import (
 	"errors"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+
+	jack "github.com/PHPCraftdream/mcp-jack"
 
 	"github.com/PHPCraftdream/netivri/internal/angel"
 	"github.com/PHPCraftdream/netivri/internal/cli"
+	"github.com/PHPCraftdream/netivri/internal/config"
 	"github.com/PHPCraftdream/netivri/internal/mcpjackauth"
 	"github.com/PHPCraftdream/netivri/internal/mcpjackserver"
 )
+
+// mcpJackEncryption is what every client of the server has to use.
+const mcpJackEncryption = "required"
 
 // The operations on the mcp-jack server and its users, shared by the commands
 // and the interactive shell. Private keys and credential contents are never
@@ -25,7 +31,7 @@ type McpJackStatusResult struct {
 	Access  string `json:"access"`
 	// URL is the address a client on this machine uses; empty while off.
 	URL string `json:"url,omitempty"`
-	// Encryption is what a client of URL must set: optional or required.
+	// Encryption is what a client of URL must use: always required.
 	Encryption string `json:"encryption,omitempty"`
 	// Listen is where the running angel serves; Error why it does not.
 	Listen string `json:"listen,omitempty"`
@@ -71,7 +77,7 @@ func mcpJackStatusOf(home string, st angel.Status, running bool) (McpJackStatusR
 	}
 	if settings.Enabled() {
 		out.URL = settings.Endpoint()
-		out.Encryption = mcpJackEncryption(out.URL)
+		out.Encryption = mcpJackEncryption
 	}
 	store := mcpjackauth.Open(home)
 	identity, ok, err := store.Identity()
@@ -81,11 +87,7 @@ func mcpJackStatusOf(home string, st angel.Status, running bool) (McpJackStatusR
 	if ok {
 		out.ServerPublicKey, out.ServerKID = identity.PublicKey, identity.KID
 	}
-	users, err := store.Users()
-	if err != nil {
-		return McpJackStatusResult{}, mcpJackError(err)
-	}
-	out.Users = len(users)
+	out.Users = len(settings.Users)
 	out.Angel = running
 	if running && st.MCPJack != nil {
 		out.Listen, out.Error = st.MCPJack.Listen, st.MCPJack.Error
@@ -102,8 +104,8 @@ func McpJackUserList(home string) ([]mcpjackauth.User, error) {
 	return users, nil
 }
 
-// McpJackUserAdd makes a key for a new user, registers it and writes its
-// credential to the file out, which must not exist. endpoint is the address
+// McpJackUserAdd makes a key for a new user, lists it in config.ktav and writes
+// its credential to the file out, which must not exist. endpoint is the address
 // the client will use; empty means this machine at mcp-jack.port.
 func McpJackUserAdd(home, name, out, endpoint string) (McpJackUserResult, error) {
 	endpoint, err := mcpJackEndpointFor(home, endpoint)
@@ -117,54 +119,120 @@ func McpJackUserAdd(home, name, out, endpoint string) (McpJackUserResult, error)
 	if err != nil {
 		return McpJackUserResult{}, cli.Usage("mcp-jack add: invalid --out")
 	}
+	if err := mcpJackNameFree(home, name); err != nil {
+		return McpJackUserResult{}, err
+	}
 	store := mcpjackauth.Open(home)
-	user, err := store.Issue(name, endpoint, path)
+	publicKey, err := store.Issue(endpoint, path)
 	if err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
 	}
-	result, err := mcpJackUserResult(store, user, endpoint)
+	result, err := mcpJackRegister(store, home, config.MCPJackUser{Name: name, PublicKey: publicKey}, endpoint)
+	if err != nil {
+		_ = os.Remove(path) // the server would not know the key
+		return McpJackUserResult{}, err
+	}
 	result.Credential = path
-	return result, err
+	return result, nil
 }
 
-// McpJackUserImport registers the public key in the file public: its owner keeps
-// the private one.
-func McpJackUserImport(home, name, public, endpoint string) (McpJackUserResult, error) {
+// McpJackUserImport lists a key whose owner keeps the private half: publicKey
+// itself, or else the one in the file public.
+func McpJackUserImport(home, name, public, publicKey, endpoint string) (McpJackUserResult, error) {
 	endpoint, err := mcpJackEndpointFor(home, endpoint)
 	if err != nil {
 		return McpJackUserResult{}, err
 	}
-	if public == "" {
-		return McpJackUserResult{}, cli.Usage("mcp-jack import: --public {FILE} is required")
+	if (public == "") == (publicKey == "") {
+		return McpJackUserResult{}, cli.Usage("mcp-jack import: give either --public {FILE} or --public-key {KEY}")
 	}
-	data, err := os.ReadFile(public) //nolint:gosec // G304: the file the operator named
-	if err != nil {
-		return McpJackUserResult{}, &cli.Error{Code: "MCP_JACK_KEY_INVALID", Message: "read the public key file: " + err.Error(), Exit: cli.ExitUsage}
+	if publicKey == "" {
+		data, err := os.ReadFile(public) //nolint:gosec // G304: the file the operator named
+		if err != nil {
+			return McpJackUserResult{}, &cli.Error{Code: "MCP_JACK_KEY_INVALID", Message: "read the public key file: " + err.Error(), Exit: cli.ExitUsage}
+		}
+		if publicKey, err = mcpjackauth.ParsePublicFile(data); err != nil {
+			return McpJackUserResult{}, mcpJackError(err)
+		}
+	}
+	if err := mcpJackNameFree(home, name); err != nil {
+		return McpJackUserResult{}, err
 	}
 	store := mcpjackauth.Open(home)
-	user, err := store.Import(name, data)
-	if err != nil {
+	if _, err := store.ServerKey(); err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
 	}
-	return mcpJackUserResult(store, user, endpoint)
+	return mcpJackRegister(store, home, config.MCPJackUser{Name: name, PublicKey: publicKey}, endpoint)
 }
 
 // McpJackUserRemove takes a user out; its next request is refused.
 func McpJackUserRemove(home, name string) (mcpjackauth.User, error) {
-	user, err := mcpjackauth.Open(home).Remove(name)
+	cfg, err := loadConfig(home)
 	if err != nil {
+		return mcpjackauth.User{}, err
+	}
+	settings := cfg.MCPJackSettings()
+	i := slices.IndexFunc(settings.Users, func(u config.MCPJackUser) bool { return u.Name == name })
+	if i < 0 {
+		return mcpjackauth.User{}, &cli.Error{Code: "MCP_JACK_USER_NOT_FOUND", Message: "no user with this name", Exit: cli.ExitNotFound}
+	}
+	user, err := mcpjackauth.UserOf(settings.Users[i])
+	if err != nil {
+		return mcpjackauth.User{}, mcpJackError(err)
+	}
+	settings.Users = slices.Delete(settings.Users, i, i+1)
+	cfg.SetMCPJackSettings(settings)
+	if err := config.Save(config.ConfigPath(home), cfg); err != nil {
 		return mcpjackauth.User{}, mcpJackError(err)
 	}
 	return user, nil
 }
 
-func mcpJackUserResult(store *mcpjackauth.Store, user mcpjackauth.User, endpoint string) (McpJackUserResult, error) {
+var errMCPJackUserExists = func(message string) error {
+	return &cli.Error{Code: "MCP_JACK_USER_EXISTS", Message: message, Exit: cli.ExitConflict}
+}
+
+// mcpJackNameFree refuses a name that is not valid or already listed.
+func mcpJackNameFree(home, name string) error {
+	if !jack.ValidName(name) {
+		return &cli.Error{Code: "MCP_JACK_USER_INVALID", Message: "not a valid user name", Exit: cli.ExitUsage}
+	}
+	cfg, err := loadConfig(home)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(cfg.MCPJackSettings().Users, func(u config.MCPJackUser) bool { return u.Name == name }) {
+		return errMCPJackUserExists("another user has this name")
+	}
+	return nil
+}
+
+// mcpJackRegister adds user to mcp-jack.users of config.ktav.
+func mcpJackRegister(store *mcpjackauth.Store, home string, user config.MCPJackUser, endpoint string) (McpJackUserResult, error) {
+	added, err := mcpjackauth.UserOf(user)
+	if err != nil {
+		return McpJackUserResult{}, mcpJackError(err)
+	}
 	identity, _, err := store.Identity()
 	if err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
 	}
+	cfg, err := loadConfig(home)
+	if err != nil {
+		return McpJackUserResult{}, err
+	}
+	settings := cfg.MCPJackSettings()
+	// The server itself is no user of its own.
+	if identity.KID == added.KID || slices.ContainsFunc(settings.Users, func(u config.MCPJackUser) bool { return u.PublicKey == user.PublicKey }) {
+		return McpJackUserResult{}, errMCPJackUserExists("this key is already registered")
+	}
+	settings.Users = append(settings.Users, user)
+	cfg.SetMCPJackSettings(settings)
+	if err := config.Save(config.ConfigPath(home), cfg); err != nil {
+		return McpJackUserResult{}, mcpJackError(err)
+	}
 	return McpJackUserResult{
-		User: user, URL: endpoint, Encryption: mcpJackEncryption(endpoint),
+		User: added, URL: endpoint, Encryption: mcpJackEncryption,
 		ServerPublicKey: identity.PublicKey, ServerKID: identity.KID, Audience: mcpjackauth.Audience,
 	}, nil
 }
@@ -192,30 +260,12 @@ func mcpJackEndpointFor(home, endpoint string) (string, error) {
 	return endpoint, nil
 }
 
-// mcpJackEncryption is what a client of endpoint has to set: plain http to another
-// machine is taken with encryption only.
-func mcpJackEncryption(endpoint string) string {
-	u, err := url.Parse(endpoint)
-	if err == nil {
-		if ip := net.ParseIP(u.Hostname()); u.Scheme == "https" || ip != nil && ip.IsLoopback() {
-			return "optional"
-		}
-	}
-	return "required"
-}
-
 // mcpJackError maps the errors of the key store to the documented codes.
 func mcpJackError(err error) error {
 	fail := func(code, message string, exit int) error {
 		return &cli.Error{Code: code, Message: message, Exit: exit}
 	}
 	switch {
-	case errors.Is(err, mcpjackauth.ErrName):
-		return fail("MCP_JACK_USER_INVALID", "not a valid user name", cli.ExitUsage)
-	case errors.Is(err, mcpjackauth.ErrNameTaken), errors.Is(err, mcpjackauth.ErrKeyTaken):
-		return fail("MCP_JACK_USER_EXISTS", err.Error(), cli.ExitConflict)
-	case errors.Is(err, mcpjackauth.ErrNotFound):
-		return fail("MCP_JACK_USER_NOT_FOUND", err.Error(), cli.ExitNotFound)
 	case errors.Is(err, mcpjackauth.ErrPublicKey):
 		return fail("MCP_JACK_KEY_INVALID", err.Error(), cli.ExitUsage)
 	case errors.Is(err, mcpjackauth.ErrEndpoint):

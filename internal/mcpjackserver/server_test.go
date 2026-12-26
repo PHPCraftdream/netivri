@@ -22,6 +22,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"github.com/PHPCraftdream/netivri/internal/config"
 	"github.com/PHPCraftdream/netivri/internal/mcpjackauth"
 )
 
@@ -60,6 +61,7 @@ func (m memoryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // identity is a registered user and what its client needs.
 type identity struct {
+	home       string
 	store      *mcpjackauth.Store
 	key        ed25519.PrivateKey
 	credential *userkey.ImportedCredential
@@ -76,9 +78,11 @@ func register(t *testing.T) identity {
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "agent.credential")
-	if _, err := store.Issue("agent", endpoint, path); err != nil {
+	publicKey, err := store.Issue(endpoint, path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	listUsers(t, home, config.MCPJackUser{Name: "agent", PublicKey: publicKey})
 	public, _, err := store.Identity()
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +98,20 @@ func register(t *testing.T) identity {
 	if err != nil {
 		t.Fatalf("import the credential: %v", err)
 	}
-	return identity{store: store, key: key, credential: credential}
+	return identity{home: home, store: store, key: key, credential: credential}
+}
+
+// listUsers writes users into config.ktav of home.
+func listUsers(t *testing.T, home string, users ...config.MCPJackUser) {
+	t.Helper()
+	cfg, err := config.LoadOrDefault(config.ConfigPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetMCPJackSettings(config.MCPJack{Users: users})
+	if err := config.Save(config.ConfigPath(home), cfg); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (i identity) config(loopback bool) Config {
@@ -146,18 +163,22 @@ func inMemory(t *testing.T, loopback bool) (identity, memoryTransport) {
 
 func TestRegisteredUserIsNamedToTheHandler(t *testing.T) {
 	user, transport := inMemory(t, true)
-	body, err := who(t, user.client(t, transport, ""))
-	if err != nil || !strings.Contains(body, "caller:agent") {
-		t.Fatalf("body = %s, err = %v", body, err)
+	// A client that only takes encryption up when it is offered gets it too.
+	for _, mode := range []client.Encryption{"required", "optional"} {
+		body, err := who(t, user.client(t, transport, mode))
+		if err != nil || !strings.Contains(body, "caller:agent") {
+			t.Fatalf("%s: body = %s, err = %v", mode, body, err)
+		}
 	}
 }
 
 func TestRemovedUserIsRefused(t *testing.T) {
 	user, transport := inMemory(t, true)
-	c := user.client(t, transport, "")
-	if _, err := user.store.Remove("agent"); err != nil {
-		t.Fatal(err)
+	c := user.client(t, transport, "required")
+	if body, err := who(t, c); err != nil {
+		t.Fatalf("before the removal: %s %v", body, err)
 	}
+	listUsers(t, user.home)
 	if body, err := who(t, c); err == nil {
 		t.Fatalf("a removed user got %s", body)
 	}
@@ -168,25 +189,30 @@ func TestUnregisteredKeyIsRefused(t *testing.T) {
 	// The right server key is pinned, so an accepted request would verify.
 	stranger := register(t)
 	stranger.credential.Connection = user.credential.Connection
-	if body, err := who(t, stranger.client(t, transport, "")); err == nil {
+	if body, err := who(t, stranger.client(t, transport, "required")); err == nil {
 		t.Fatalf("an unknown key got %s", body)
 	}
 }
 
-func TestNetworkServerTakesEncryptedRequestsOnly(t *testing.T) {
-	user, transport := inMemory(t, false)
-	if body, err := who(t, user.client(t, transport, "")); err == nil {
-		t.Fatalf("a plain request got %s", body)
-	}
-	body, err := who(t, user.client(t, transport, "required"))
-	if err != nil || !strings.Contains(body, "caller:agent") {
-		t.Fatalf("encrypted: body = %s, err = %v", body, err)
+// Encryption is forced, on the loopback address as on any other.
+func TestPlainRequestsAreRefused(t *testing.T) {
+	for _, loopback := range []bool{true, false} {
+		user, transport := inMemory(t, loopback)
+		for _, mode := range []client.Encryption{"", "off"} {
+			if body, err := who(t, user.client(t, transport, mode)); err == nil {
+				t.Fatalf("loopback %v, mode %q: a plain request got %s", loopback, mode, body)
+			}
+		}
+		body, err := who(t, user.client(t, transport, "required"))
+		if err != nil || !strings.Contains(body, "caller:agent") {
+			t.Fatalf("loopback %v encrypted: body = %s, err = %v", loopback, body, err)
+		}
 	}
 }
 
 func TestWhoAmIIsTheOnlyJackTool(t *testing.T) {
 	user, transport := inMemory(t, true)
-	c := user.client(t, transport, "")
+	c := user.client(t, transport, "required")
 	me, err := c.WhoAmI(deadline(t))
 	if err != nil {
 		t.Fatalf("whoami: %v", err)

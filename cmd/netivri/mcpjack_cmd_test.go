@@ -13,6 +13,7 @@ import (
 
 	"github.com/PHPCraftdream/netivri/internal/angel"
 	"github.com/PHPCraftdream/netivri/internal/cli"
+	"github.com/PHPCraftdream/netivri/internal/mcpjackauth"
 )
 
 // stubAngelStatus answers every question about the angel with st and err.
@@ -83,7 +84,7 @@ func TestMCPJackCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	if member(t, added.Data, "user", "name") != "agent" || added.Data["url"] != "http://127.0.0.1:7895/mcp-jack" ||
-		added.Data["encryption"] != "optional" || added.Data["credential"] != credential || added.Data["server_public_key"] == "" {
+		added.Data["encryption"] != "required" || added.Data["credential"] != credential || added.Data["server_public_key"] == "" {
 		t.Fatalf("add = %v", added.Data)
 	}
 
@@ -100,7 +101,7 @@ func TestMCPJackCommands(t *testing.T) {
 
 	status = configData(t, "mcp-jack", "status", "--home", home)
 	if status["users"] != 2.0 || status["enabled"] != true || status["server_kid"] != added.Data["server_kid"] ||
-		status["url"] != "http://127.0.0.1:7895/mcp-jack" || status["encryption"] != "optional" || status["access"] != "read" {
+		status["url"] != "http://127.0.0.1:7895/mcp-jack" || status["encryption"] != "required" || status["access"] != "read" {
 		t.Fatalf("status = %v", status)
 	}
 
@@ -194,34 +195,17 @@ func TestMCPJackAddNeedsAnAddressWhileTheServerIsOff(t *testing.T) {
 	}
 }
 
-func TestMCPJackBrokenRegistryIsInternal(t *testing.T) {
+func TestMCPJackBrokenConfigurationIsReported(t *testing.T) {
 	stubAngelStatus(t, angel.Status{}, angel.ErrNotRunning)
 	home := t.TempDir()
-	configData(t, "mcp-jack", "add", "agent", "--out", filepath.Join(home, "a.credential"), "--url", "http://127.0.0.1:1/mcp-jack", "--home", home)
-	if err := os.WriteFile(filepath.Join(home, "mcp-jack", "users.json"), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.ktav"), []byte("mcp-jack: {"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, sub := range []string{"list", "status"} {
-		_, err := configDispatch(t, "mcp-jack", sub, "--home", home)
+	for _, args := range [][]string{{"list"}, {"status"}, {"rm", "agent"}, {"add", "agent", "--out", filepath.Join(home, "a"), "--url", "http://127.0.0.1:1/mcp-jack"}} {
+		_, err := configDispatch(t, append(append([]string{"mcp-jack"}, args...), "--home", home)...)
 		var ce *cli.Error
-		if !errors.As(err, &ce) || ce.Code != "INTERNAL" {
-			t.Errorf("%s: %v", sub, err)
-		}
-	}
-}
-
-func TestMCPJackEncryptionOfAClient(t *testing.T) {
-	for url, want := range map[string]string{
-		"http://127.0.0.1:1/mcp-jack":  "optional",
-		"http://[::1]:1/mcp-jack":      "optional",
-		"https://example.org/mcp-jack": "optional",
-		"http://192.0.2.1:1/mcp-jack":  "required",
-		"http://example.org/mcp-jack":  "required",
-		"http://localhost:1/mcp-jack":  "required",
-		"://not an address":            "required",
-	} {
-		if got := mcpJackEncryption(url); got != want {
-			t.Errorf("%s: %s, want %s", url, got, want)
+		if !errors.As(err, &ce) || ce.Code != "CONFIG_INVALID" {
+			t.Errorf("%s: %v", args[0], err)
 		}
 	}
 	var ce *cli.Error
@@ -231,5 +215,98 @@ func TestMCPJackEncryptionOfAClient(t *testing.T) {
 	passed := &cli.Error{Code: "CONFIG_INVALID", Exit: cli.ExitUsage}
 	if err := mcpJackError(passed); !errors.As(err, &ce) || ce != passed {
 		t.Errorf("a command error = %v", err)
+	}
+}
+
+// publicKeyOf is the key inside a public file.
+func publicKeyOf(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := mcpjackauth.ParsePublicFile(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// The users are part of config.ktav: a key given on the command line lands
+// there, and one written there by hand is a user.
+func TestMCPJackUsersLiveInTheConfiguration(t *testing.T) {
+	stubAngelStatus(t, angel.Status{}, angel.ErrNotRunning)
+	home := t.TempDir()
+	configData(t, "config", "set", "mcp-jack.port", "7895", "--home", home)
+	source := filepath.Join(home, "config.ktav")
+	before, err := os.ReadFile(filepath.Clean(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, append([]byte("## keep me\n"), before...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	key := publicKeyOf(t, publicKeyFile(t))
+	imported := configData(t, "mcp-jack", "import", "laptop", "--public-key", key, "--home", home)
+	if member(t, imported, "user", "public_key") != key {
+		t.Fatalf("import = %v", imported)
+	}
+	after, err := os.ReadFile(filepath.Clean(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## keep me", "laptop", key} {
+		if !strings.Contains(string(after), want) {
+			t.Errorf("config.ktav without %q:\n%s", want, after)
+		}
+	}
+
+	// A second key joins the list, then the first one leaves it.
+	second := publicKeyOf(t, publicKeyFile(t))
+	configData(t, "mcp-jack", "import", "phone", "--public-key", second, "--home", home)
+	configData(t, "mcp-jack", "rm", "laptop", "--home", home)
+	users, ok := configData(t, "mcp-jack", "list", "--home", home)["users"].([]any)
+	if !ok || len(users) != 1 {
+		t.Fatalf("users = %v", users)
+	}
+	for name, c := range map[string]struct {
+		args []string
+		code string
+	}{
+		"the same key": {[]string{"import", "again", "--public-key", second}, "MCP_JACK_USER_EXISTS"},
+		"not a key":    {[]string{"import", "x", "--public-key", "short"}, "MCP_JACK_KEY_INVALID"},
+		"both forms":   {[]string{"import", "x", "--public-key", second, "--public", "f"}, "USAGE"},
+	} {
+		_, err := configDispatch(t, append(append([]string{"mcp-jack"}, c.args...), "--home", home)...)
+		var ce *cli.Error
+		if !errors.As(err, &ce) || ce.Code != c.code {
+			t.Errorf("%s: %v, want %s", name, err, c.code)
+		}
+	}
+
+	// Removing the last user leaves the rest of the section.
+	configData(t, "mcp-jack", "rm", "phone", "--home", home)
+	status := configData(t, "mcp-jack", "status", "--home", home)
+	if status["users"] != 0.0 || status["enabled"] != true {
+		t.Fatalf("status = %v", status)
+	}
+}
+
+// The server's own key cannot be listed as a user.
+func TestMCPJackServerKeyIsNoUser(t *testing.T) {
+	home := t.TempDir()
+	store := mcpjackauth.Open(home)
+	if _, err := store.ServerKey(); err != nil {
+		t.Fatal(err)
+	}
+	identity, _, err := store.Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = McpJackUserImport(home, "self", "", identity.PublicKey, "http://127.0.0.1:1/mcp-jack")
+	var ce *cli.Error
+	if !errors.As(err, &ce) || ce.Code != "MCP_JACK_USER_EXISTS" {
+		t.Fatalf("err = %v", err)
 	}
 }

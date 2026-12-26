@@ -218,8 +218,9 @@ func mcpJackAllowed(access, level string) bool {
 var mcpJackChanges sync.Mutex
 
 // newMCPJackHandler answers the verified requests: the MCP tools of the access
-// level for the state directory home. It trusts the caller that mcp-jack verified.
-func newMCPJackHandler(home, access string, logf logFunc) http.Handler {
+// level for the state directory home, served by the angel behind proxy. It
+// trusts the caller that mcp-jack verified.
+func newMCPJackHandler(home, access string, logf logFunc, proxy mcpJackProxy) http.Handler {
 	s := server.NewMCPServer("netivri", version, server.WithToolHandlerMiddleware(mcpJackCaller(logf)))
 	for _, t := range mcpJackTools {
 		if mcpJackAllowed(access, t.level) {
@@ -227,6 +228,7 @@ func newMCPJackHandler(home, access string, logf logFunc) http.Handler {
 		}
 	}
 	addMCPJackLogTools(s, home)
+	addMCPJackProxyTools(s, access, proxy)
 	// Whole JSON answers only: one signature covers a whole response. The
 	// Host and Origin checks are made before the signatures.
 	return server.NewStreamableHTTPServer(s,
@@ -431,7 +433,8 @@ func wholeNumber(value any) (string, bool) {
 }
 
 // mcpJackCommands are the commands a tool can run. Those that start and stop the
-// angel are not among them: a remote caller could not undo a stop.
+// angel are not among them: they would run inside the angel they stop (see
+// mcpjack_proxy.go).
 var mcpJackCommands = map[string]func(args []string, stdout io.Writer) error{
 	"status":  runStatus,
 	"sub":     runSub,

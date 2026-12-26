@@ -57,7 +57,7 @@ type serviceScreen struct {
 
 	mcpJackRead   func(string, angel.Status, bool) mcpJackView
 	mcpJackAdd    func(home, name, file, url string) (McpJackUserResult, error)
-	mcpJackImport func(home, name, file, url string) (McpJackUserResult, error)
+	mcpJackImport func(home, name, file, publicKey, url string) (McpJackUserResult, error)
 	mcpJackRemove func(home, name string) (mcpjackauth.User, error)
 
 	probe  func(string) (angel.Status, error)

@@ -259,7 +259,7 @@ func TestConfigSetMCPJackKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.MCPJackSettings(); got != (config.MCPJack{Port: 7895, Bind: "0.0.0.0", Access: "configure"}) {
+	if got := cfg.MCPJackSettings(); !reflect.DeepEqual(got, config.MCPJack{Port: 7895, Bind: "0.0.0.0", Access: "configure"}) {
 		t.Fatalf("settings = %+v", got)
 	}
 	for key, bad := range map[string]string{"mcp-jack.port": "seven", "mcp-jack.bind": "example.org", "mcp-jack.access": "admin"} {

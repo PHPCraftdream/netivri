@@ -30,7 +30,7 @@ func TestServerAnswersAUserOverTheNetwork(t *testing.T) {
 	for _, c := range []struct {
 		loopback   bool
 		encryption client.Encryption
-	}{{true, ""}, {false, "required"}} {
+	}{{true, "required"}, {false, "required"}} {
 		s, user := listening(t, c.loopback)
 		transport := &http.Transport{}
 		t.Cleanup(transport.CloseIdleConnections)

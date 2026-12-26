@@ -69,8 +69,9 @@ seconds and applies it; the command itself never restarts anything.
 | `chain.pre_socks5` | ordered array of strings (legacy scalar accepted) | `[]` | Default proxy list netivri connects through to reach a VPN node: `socks5://`, `http://` or `https://` `[user:password@]host:port` URLs, or `none` to disable this side. See "SOCKS5 chain" below. |
 | `chain.post_socks5` | ordered array of strings (legacy scalar accepted) | `[]` | Default proxy list for traffic after the VPN node (or directly, for traffic without a route): same entries as `chain.pre_socks5`. |
 | `mcp-jack.port` | integer | `0` = off | Port of the mcp-jack server of the angel; a plain MCP client cannot connect to it ([design/mcp-jack.md](design/mcp-jack.md)). Must differ from `listen.port` and the server ports. |
-| `mcp-jack.bind` | string | `127.0.0.1` | Address of the mcp-jack server, an IP address or `localhost`. On any address but loopback every request must be encrypted. |
+| `mcp-jack.bind` | string | `127.0.0.1` | Address of the mcp-jack server, an IP address or `localhost`. On every address the connections are encrypted. |
 | `mcp-jack.access` | string | `read` | What the users of the mcp-jack server may do: `read`, `operate` or `configure`. |
+| `mcp-jack.users` | list | empty | The keys that may call the mcp-jack server: `name` (1–64 of `A-Z a-z 0-9 . _ -`) and `public_key` (Ed25519, unpadded base64url), each unique. Not changed by `config set`: use `netivri mcp-jack add`, `import` and `rm`, or edit the file. |
 | `subscriptions` | array | `[]` | Provider subscriptions: objects with `name`, `url` (secret!) and optional `via` (a per-subscription proxy, same scheme rules as `fetch.proxy`, wins over it; `fetch.mode` says how it is used) and optional ordered `pre_socks5` and `post_socks5` arrays (same entries as `chain.*`; legacy scalar URLs load as singleton lists). Names must be unique and non-empty. |
 | `accounts` | array | `[]` | Proxy accounts: objects with required unique `login` (1–64 ASCII letters, digits, `.`, `_`, `@`, `-`), required `password` (`init` or argon2id PHC hash), optional `provider` (the name of a subscription: 1–64 characters of `A-Za-z0-9._-`; or up to 16 names separated by commas, in priority order), and optional `exit_country` (two ASCII letters, normalized uppercase; or up to 32 codes separated by commas, in priority order, with `*` for "any other country"), optional `exit` (empty/absent for default `route`, or `direct`), optional `allowed_clients` (the same rule list as `listen.allowed_clients`, restricting the addresses this account may authenticate from; enforced before password verification, so an `init` account cannot be claimed from a disallowed address), and optional ordered `pre_socks5` and `post_socks5` arrays (same entries as `chain.*`, or `none` to disable and replace the inherited list for that side). Legacy scalar URLs load as singleton lists. Direct requires empty provider and exit_country; explicitly configured account pre-proxy is rejected except `none`, inherited pre-proxy is ignored, and effective post-proxy may be used directly. |
 | `servers` | array | `[]` | Inbound server endpoint objects; see [Server listeners](#server-listeners). Each has `name`, `protocol`, optional `bind`, `port`, `accounts`, optional `public_host`, and flattened protocol-specific option keys. Credentials/material are kept separately in `{HOME}/server-secrets.ktav`. |
@@ -90,12 +91,20 @@ Account writes validate the entire resulting configuration before saving; valida
 mcp-jack: {
     port: 7895
     access: configure
+    users: [
+        {
+            name: laptop
+            public_key: 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
+        }
+    ]
 }
 ```
 
-Off unless `port` is set. Its users are not in this file: `netivri mcp-jack add`,
-`import`, `list`, `rm` manage them in `{HOME}/mcp-jack/`. See
-[design/mcp-jack.md](design/mcp-jack.md).
+Off unless `port` is set. A user is a name and the public half of a key; the
+file holds no secret. `netivri mcp-jack add` makes a key and lists it,
+`netivri mcp-jack import laptop --public-key {KEY}` lists a key the client made
+itself, and an entry written by hand counts the same. A running angel reads the
+list for every request. See [design/mcp-jack.md](design/mcp-jack.md).
 
 ## Server listeners
 

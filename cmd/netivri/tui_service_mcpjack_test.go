@@ -188,7 +188,7 @@ func TestServiceMCPJackShowsAReadError(t *testing.T) {
 	if _, err := McpJackUserAdd(f.s.home, "agent", filepath.Join(t.TempDir(), "a.credential"), "http://127.0.0.1:1/mcp-jack"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.s.home, "mcp-jack", "users.json"), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.s.home, "config.ktav"), []byte("mcp-jack: {"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f.drain(f.s.probeCmd())

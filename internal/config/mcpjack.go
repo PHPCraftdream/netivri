@@ -2,7 +2,10 @@ package config
 
 import (
 	"net"
+	"slices"
 	"strconv"
+
+	jack "github.com/PHPCraftdream/mcp-jack"
 )
 
 // Access levels of the mcp-jack server, lowest first.
@@ -23,6 +26,28 @@ type MCPJack struct {
 	Port int `json:"port,omitempty"`
 	// Access is MCPJackRead, MCPJackOperate or MCPJackConfigure; empty means MCPJackRead.
 	Access string `json:"access,omitempty"`
+	// Users are the keys that may call the server.
+	Users []MCPJackUser `json:"users,omitempty"`
+}
+
+// MCPJackUser is one key that may call the mcp-jack server. Its owner keeps the
+// private half; the configuration holds nothing secret.
+type MCPJackUser struct {
+	Name string `json:"name"`
+	// PublicKey is the Ed25519 public key in unpadded base64url.
+	PublicKey string `json:"public_key"`
+}
+
+// Key returns the public key bytes.
+func (u MCPJackUser) Key() ([]byte, error) {
+	key, err := jack.DecodeBase64URL(u.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := jack.ValidatePublicKey(key); err != nil {
+		return nil, err
+	}
+	return key, nil
 }
 
 // MCPJackSettings returns the mcp-jack server settings; the zero value when there
@@ -31,13 +56,19 @@ func (c *Config) MCPJackSettings() MCPJack {
 	if c.MCPJack == nil {
 		return MCPJack{}
 	}
-	return *c.MCPJack
+	m := *c.MCPJack
+	m.Users = slices.Clone(m.Users)
+	return m
 }
 
 // SetMCPJackSettings stores the mcp-jack server settings; all defaults drop the
 // section.
 func (c *Config) SetMCPJackSettings(m MCPJack) {
-	if m == (MCPJack{}) {
+	m.Users = slices.Clone(m.Users)
+	if len(m.Users) == 0 {
+		m.Users = nil
+	}
+	if m.Bind == "" && m.Port == 0 && m.Access == "" && m.Users == nil {
 		c.MCPJack = nil
 		return
 	}
@@ -110,6 +141,9 @@ func (c *Config) validateMCPJack() error {
 	default:
 		return invalid(`mcp-jack.access must be "read", "operate" or "configure"`)
 	}
+	if err := validateMCPJackUsers(m.Users); err != nil {
+		return err
+	}
 	if !m.Enabled() {
 		return nil
 	}
@@ -120,6 +154,27 @@ func (c *Config) validateMCPJack() error {
 		if c.Servers[i].Port == m.Port {
 			return invalid("mcp-jack.port is already used by servers[%d]", i)
 		}
+	}
+	return nil
+}
+
+// validateMCPJackUsers checks that every user has a name and a key of its own.
+func validateMCPJackUsers(users []MCPJackUser) error {
+	names, keys := map[string]bool{}, map[string]bool{}
+	for i, u := range users {
+		if !jack.ValidName(u.Name) {
+			return invalid("mcp-jack.users[%d].name is not a valid user name", i)
+		}
+		if names[u.Name] {
+			return invalid("mcp-jack.users[%d].name is used twice", i)
+		}
+		if _, err := u.Key(); err != nil {
+			return invalid("mcp-jack.users[%d].public_key is not an Ed25519 public key", i)
+		}
+		if keys[u.PublicKey] {
+			return invalid("mcp-jack.users[%d].public_key is used twice", i)
+		}
+		names[u.Name], keys[u.PublicKey] = true, true
 	}
 	return nil
 }

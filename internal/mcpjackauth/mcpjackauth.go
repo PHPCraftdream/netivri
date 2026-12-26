@@ -1,7 +1,7 @@
-// Package mcpjackauth keeps the mcp-jack keys and users of one state directory:
-// the response-signing key of the mcp-jack server and the registry of the keys
-// that may call it (docs/design/mcp-jack.md). The angel and the commands work on the
-// same files, so a change of users takes effect without a restart.
+// Package mcpjackauth holds the keys of mcp-jack for one state directory: the
+// response-signing key of the server, kept there, and the users listed in
+// mcp-jack.users of config.ktav, as mcp-jack reads them
+// (docs/design/mcp-jack.md).
 package mcpjackauth
 
 import (
@@ -17,8 +17,9 @@ import (
 	"strings"
 
 	jack "github.com/PHPCraftdream/mcp-jack"
-	jackserver "github.com/PHPCraftdream/mcp-jack/server"
 	"github.com/PHPCraftdream/mcp-jack/userkey"
+
+	"github.com/PHPCraftdream/netivri/internal/config"
 )
 
 // Audience is signed into every request to the mcp-jack server.
@@ -28,30 +29,25 @@ const (
 	dirName    = "mcp-jack"
 	seedName   = "server.seed"
 	publicName = "server.public.json"
-	usersName  = "users.json"
-	lockName   = "users.lock"
+	lockName   = "server.lock"
 )
 
 // Errors a caller can act on.
 var (
-	ErrName      = errors.New("not a valid user name")
-	ErrNameTaken = errors.New("another user has this name")
-	ErrKeyTaken  = errors.New("this key is already registered")
-	ErrNotFound  = errors.New("no user with this name")
 	ErrPublicKey = errors.New("not the public file of a user key")
 	ErrEndpoint  = errors.New("not a valid address of the mcp-jack server")
 	ErrExists    = errors.New("the file already exists")
 )
 
-// Store is the keys and users below one state directory.
-type Store struct{ dir string }
+// Store is the keys and users of one state directory.
+type Store struct{ home string }
 
 // Open returns the store of the state directory home; nothing is created
 // until it is needed.
-func Open(home string) *Store { return &Store{dir: filepath.Join(home, dirName)} }
+func Open(home string) *Store { return &Store{home: home} }
 
-// Dir is the directory the store keeps its files in.
-func (s *Store) Dir() string { return s.dir }
+// Dir is the directory the store keeps the server key in.
+func (s *Store) Dir() string { return filepath.Join(s.home, dirName) }
 
 // Identity is what a client pins: the public half of the server key, in the
 // format of `jack keygen server --public`.
@@ -62,8 +58,18 @@ type Identity struct {
 
 // User is one key that may call the mcp-jack server.
 type User struct {
-	Name string `json:"name"`
-	KID  string `json:"kid"`
+	Name      string `json:"name"`
+	KID       string `json:"kid"`
+	PublicKey string `json:"public_key"`
+}
+
+// UserOf describes a user of the configuration.
+func UserOf(u config.MCPJackUser) (User, error) {
+	key, err := u.Key()
+	if err != nil {
+		return User{}, ErrPublicKey
+	}
+	return User{Name: u.Name, KID: jack.KeyID(key), PublicKey: u.PublicKey}, nil
 }
 
 // publicOf is the public half of key: an ed25519 private key is its seed
@@ -79,10 +85,10 @@ func identityOf(key ed25519.PrivateKey) Identity {
 
 // lock takes the registry lock of all processes of this state directory.
 func (s *Store) lock() (func(), error) {
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+	if err := os.MkdirAll(s.Dir(), 0o700); err != nil {
 		return nil, fmt.Errorf("create the mcp-jack directory: %w", err)
 	}
-	file, err := os.OpenFile(filepath.Join(s.dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(filepath.Join(s.Dir(), lockName), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open the registry lock: %w", err)
 	}
@@ -96,7 +102,7 @@ func (s *Store) lock() (func(), error) {
 // LoadServerKey returns the response-signing key; an error wrapping
 // os.ErrNotExist means there is none yet.
 func (s *Store) LoadServerKey() (ed25519.PrivateKey, error) {
-	seed, err := os.ReadFile(filepath.Join(s.dir, seedName))
+	seed, err := os.ReadFile(filepath.Join(s.Dir(), seedName))
 	if err != nil {
 		return nil, fmt.Errorf("read the server key: %w", err)
 	}
@@ -130,10 +136,10 @@ func (s *Store) ServerKey() (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	// The public file first: it is rewritten if the seed does not follow.
-	if err := os.WriteFile(filepath.Join(s.dir, publicName), public, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.Dir(), publicName), public, 0o600); err != nil {
 		return nil, fmt.Errorf("write the server public key: %w", err)
 	}
-	if err := createFile(filepath.Join(s.dir, seedName), seed); err != nil {
+	if err := createFile(filepath.Join(s.Dir(), seedName), seed); err != nil {
 		return nil, fmt.Errorf("write the server key: %w", err)
 	}
 	return key, nil
@@ -152,129 +158,59 @@ func (s *Store) Identity() (id Identity, ok bool, err error) {
 	return identityOf(key), true, nil
 }
 
-// Users lists the registered keys, by name.
+// Users lists the users of the configuration, by name.
 func (s *Store) Users() ([]User, error) {
-	if _, err := os.Stat(filepath.Join(s.dir, usersName)); errors.Is(err, os.ErrNotExist) {
-		return []User{}, nil
-	}
-	unlock, err := s.lock()
+	cfg, err := config.LoadOrDefault(config.ConfigPath(s.home))
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
-	state, err := s.open()
-	if err != nil {
-		return nil, err
-	}
-	keys := state.View().Keys
-	users := make([]User, 0, len(keys))
-	for _, k := range keys {
-		users = append(users, User{Name: k.Name, KID: k.Kid})
+	listed := cfg.MCPJackSettings().Users
+	users := make([]User, 0, len(listed))
+	for _, u := range listed {
+		user, err := UserOf(u)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, user)
 	}
 	slices.SortFunc(users, func(a, b User) int { return strings.Compare(a.Name, b.Name) })
 	return users, nil
 }
 
-func (s *Store) open() (*jackserver.FileState, error) {
-	return jackserver.OpenFileState(filepath.Join(s.dir, usersName))
-}
-
-// Issue creates a user key, registers it and writes the client credential: the
-// private key together with the address and the key of this server. The file
-// must not exist. The private key is kept nowhere else.
-func (s *Store) Issue(name, endpoint, credentialPath string) (User, error) {
-	if !jack.ValidName(name) {
-		return User{}, ErrName
-	}
+// Issue makes a user key and writes the client credential: the private key
+// together with the address and the key of this server. The file must not
+// exist. It returns the public key; the private one is kept nowhere else.
+func (s *Store) Issue(endpoint, credentialPath string) (publicKey string, err error) {
 	key, err := s.ServerKey()
 	if err != nil {
-		return User{}, err
+		return "", err
 	}
 	public := publicOf(key)
 	issued, err := userkey.IssueUserKey(userkey.ExpectedIdentity{
 		URL: endpoint, Aud: Audience, ServerPublicKey: public, ServerKID: jack.KeyID(public),
 	}, rand.Reader)
 	if err != nil {
-		return User{}, ErrEndpoint
+		return "", ErrEndpoint
 	}
 	credential := issued.CredentialBytes()
 	defer clear(credential)
-	written := false
-	user, err := s.register(name, issued.PublicIdentity.PublicKey(), func() error {
-		if err := createFile(credentialPath, credential); err != nil {
-			if errors.Is(err, os.ErrExist) {
-				return ErrExists
-			}
-			return fmt.Errorf("write the credential file: %w", err)
+	if err := createFile(credentialPath, credential); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", ErrExists
 		}
-		written = true
-		return nil
-	})
-	if err != nil && written {
-		_ = os.Remove(credentialPath)
+		return "", fmt.Errorf("write the credential file: %w", err)
 	}
-	return user, err
+	return jack.EncodeBase64URL(issued.PublicIdentity.PublicKey()), nil
 }
 
-// Import registers a key that its owner made, from the public file of
-// `jack keygen user` or `ssjack jack keygen`.
-func (s *Store) Import(name string, publicFile []byte) (User, error) {
-	if !jack.ValidName(name) {
-		return User{}, ErrName
-	}
-	identity, err := userkey.ImportServerPublicEnvelope(bytes.TrimSpace(publicFile))
+// ParsePublicFile returns the public key of the file that `jack keygen user` or
+// `ssjack jack keygen` wrote.
+func ParsePublicFile(data []byte) (string, error) {
+	identity, err := userkey.ImportServerPublicEnvelope(bytes.TrimSpace(data))
 	if err != nil {
-		return User{}, ErrPublicKey
+		return "", ErrPublicKey
 	}
-	if _, err := s.ServerKey(); err != nil {
-		return User{}, err
-	}
-	return s.register(name, identity.PublicKey(), nil)
-}
-
-// register adds one user; before runs when the entry was found acceptable and
-// keeps it out of the registry when it fails.
-func (s *Store) register(name string, publicKey []byte, before func() error) (User, error) {
-	server, ok, err := s.Identity()
-	if err != nil {
-		return User{}, err
-	}
-	kid := jack.KeyID(publicKey)
-	if ok && server.KID == kid {
-		return User{}, ErrKeyTaken // nobody may be the server itself
-	}
-	err = s.Registry().Update(func(e *jackserver.StateEdit) error {
-		if _, exists := e.Key(kid); exists {
-			return ErrKeyTaken
-		}
-		if _, exists := e.KeyByName(name); exists {
-			return ErrNameTaken
-		}
-		e.PutKey(jackserver.RegistryEntry{Kid: kid, PublicKey: jack.EncodeBase64URL(publicKey), Name: name})
-		if before != nil {
-			return before()
-		}
-		return nil
-	})
-	if err != nil {
-		return User{}, err
-	}
-	return User{Name: name, KID: kid}, nil
-}
-
-// Remove takes a user out: its next request is refused.
-func (s *Store) Remove(name string) (User, error) {
-	var removed User
-	err := s.Registry().Update(func(e *jackserver.StateEdit) error {
-		entry, ok := e.KeyByName(name)
-		if !ok {
-			return ErrNotFound
-		}
-		e.RemoveKey(entry.Kid)
-		removed = User{Name: entry.Name, KID: entry.Kid}
-		return nil
-	})
-	return removed, err
+	return jack.EncodeBase64URL(identity.PublicKey()), nil
 }
 
 // createFile writes a private file that must not exist yet.

@@ -93,6 +93,11 @@ func TestMCPJackServiceFollowsTheSettings(t *testing.T) {
 	if len(listens.configs) != 1 || listens.servers[0].closed {
 		t.Fatal("an unchanged setting restarted the server")
 	}
+	// The users are read for every request: a change of them restarts nothing.
+	s.apply(jackSettings(config.MCPJack{Port: 7895, Users: []config.MCPJackUser{{Name: "a", PublicKey: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}}}))
+	if len(listens.configs) != 1 || listens.servers[0].closed {
+		t.Fatal("a new user restarted the server")
+	}
 
 	s.apply(jackSettings(config.MCPJack{Port: 7895, Bind: "0.0.0.0", Access: config.MCPJackConfigure}))
 	if len(listens.configs) != 2 || !listens.servers[0].closed || listens.configs[1].Loopback {

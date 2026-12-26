@@ -48,6 +48,12 @@ func (m jackMemory) RoundTrip(r *http.Request) (*http.Response, error) {
 // jackStack is the handler the angel serves and a signed client of it.
 func jackStack(t *testing.T, home, access string, logf logFunc) *client.Client {
 	t.Helper()
+	return jackStackProxy(t, home, access, logf, &fakeJackProxy{})
+}
+
+// jackStackProxy is jackStack with the angel behind the tools given.
+func jackStackProxy(t *testing.T, home, access string, logf logFunc, proxy mcpJackProxy) *client.Client {
+	t.Helper()
 	const endpoint = "http://127.0.0.1:7895/mcp-jack"
 	store := mcpjackauth.Open(home)
 	key, err := store.ServerKey()
@@ -55,7 +61,18 @@ func jackStack(t *testing.T, home, access string, logf logFunc) *client.Client {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "agent.credential")
-	if _, err := store.Issue("agent", endpoint, path); err != nil {
+	publicKey, err := store.Issue(endpoint, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := cfg.MCPJackSettings()
+	settings.Users = append(settings.Users, config.MCPJackUser{Name: "agent", PublicKey: publicKey})
+	cfg.SetMCPJackSettings(settings)
+	if err := config.Save(config.ConfigPath(home), cfg); err != nil {
 		t.Fatal(err)
 	}
 	identity, _, err := store.Identity()
@@ -74,7 +91,7 @@ func jackStack(t *testing.T, home, access string, logf logFunc) *client.Client {
 	}
 	handler, err := mcpjackserver.NewHandler(mcpjackserver.Config{
 		Bind: "127.0.0.1", Loopback: true, Audience: mcpjackauth.Audience, Key: key,
-		Users: store.Registry(), Handler: newMCPJackHandler(home, access, logf),
+		Users: store.Registry(), Handler: newMCPJackHandler(home, access, logf, proxy),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +99,7 @@ func jackStack(t *testing.T, home, access string, logf logFunc) *client.Client {
 	c, err := client.NewClient(client.Config{
 		BaseURL: endpoint, Aud: mcpjackauth.Audience, Signer: credential.Signer,
 		ServerKey: credential.Connection.ServerKey, HTTP: &http.Client{Transport: jackMemory{handler}},
+		Encryption: "required",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +151,7 @@ func jackTools(t *testing.T, c *client.Client) map[string]jackToolInfo {
 }
 
 func TestMCPJackServerOffersTheToolsOfItsLevel(t *testing.T) {
-	for access, count := range map[string]int{config.MCPJackRead: 14, config.MCPJackOperate: 16, config.MCPJackConfigure: 35} {
+	for access, count := range map[string]int{config.MCPJackRead: 15, config.MCPJackOperate: 20, config.MCPJackConfigure: 40} {
 		tools := jackTools(t, jackStack(t, t.TempDir(), access, func(string, ...any) {}))
 		if len(tools) != count {
 			t.Errorf("%s: %d tools, want %d", access, len(tools), count)

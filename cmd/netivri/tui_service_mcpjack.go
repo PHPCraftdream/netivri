@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/PHPCraftdream/netivri/internal/angel"
+	"github.com/PHPCraftdream/netivri/internal/config"
 	"github.com/PHPCraftdream/netivri/internal/mcpjackauth"
 	"github.com/PHPCraftdream/netivri/internal/tui"
 )
@@ -161,7 +162,7 @@ func (s *serviceScreen) mcpJackAnswer(x tui.PromptResultMsg) tea.Cmd {
 		})
 	case "import-name":
 		s.flow.name = value
-		return s.mcpJackAsk("import-file", "Public key", "the public key file the client made", "")
+		return s.mcpJackAsk("import-file", "Public key", "the public key, or the public file the client made", "")
 	case "import-file":
 		s.flow.file = value
 		return s.mcpJackAsk("import-url", "URL", urlHint, s.mcpJack.status.URL)
@@ -169,8 +170,12 @@ func (s *serviceScreen) mcpJackAnswer(x tui.PromptResultMsg) tea.Cmd {
 		s.flow.target = value
 		flow := s.flow
 		s.mcpJackCloseFlow()
+		file, key := flow.file, ""
+		if _, err := (config.MCPJackUser{PublicKey: file}).Key(); err == nil {
+			file, key = "", file
+		}
 		return s.mcpJackRunFlow("Importing the key", func() (string, error) {
-			result, err := s.mcpJackImport(s.home, flow.name, flow.file, flow.target)
+			result, err := s.mcpJackImport(s.home, flow.name, file, key, flow.target)
 			return "Registered " + result.User.Name, err
 		})
 	case "remove-name":

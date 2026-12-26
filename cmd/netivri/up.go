@@ -663,7 +663,7 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 		return &cli.Error{Code: "INTERNAL", Message: "generate control token: " + err.Error(), Exit: cli.ExitInternal}
 	}
 	startedAt := time.Now().UTC().Format(time.RFC3339)
-	mcpJack := &mcpJackService{home: opts.Home, logf: logf, warnf: warnf}
+	mcpJack := &mcpJackService{home: opts.Home, logf: logf, warnf: warnf, proxy: angelProxy{live: live, opts: opts, stop: requestStop}}
 	live.onConfig = mcpJack.apply
 	status := func() angel.Status {
 		s := live.status(startedAt)

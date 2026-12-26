@@ -40,8 +40,8 @@ type Config struct {
 	// Bind and Port are where it listens.
 	Bind string
 	Port int
-	// Loopback reports that only this machine can connect. Otherwise every
-	// request must be encrypted.
+	// Loopback reports that only this machine can connect. Otherwise one
+	// address gets only a share of the limits.
 	Loopback bool
 	Audience string
 	Key      ed25519.PrivateKey
@@ -69,18 +69,15 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mcp-jack verifier: %w", err)
 	}
-	encryption := jackserver.EncryptionOptional
-	if !cfg.Loopback {
-		encryption = jackserver.EncryptionRequired
-	}
 	signed, err := jackserver.NewHandler(jackserver.HandlerConfig{
 		Verifier:         verifier,
 		ServerKey:        cfg.Key,
 		Profile:          jackserver.ProfileBoth,
 		MaxBodyBytes:     maxBody,
 		MaxResponseBytes: maxBody,
-		Encryption:       encryption,
-		Sessions:         jackserver.SessionLimits{PerKey: maxSessions},
+		// Every connection is encrypted, on the loopback address too.
+		Encryption: jackserver.EncryptionRequired,
+		Sessions:   jackserver.SessionLimits{PerKey: maxSessions},
 	}, cfg.Handler)
 	if err != nil {
 		return nil, fmt.Errorf("mcp-jack handler: %w", err)

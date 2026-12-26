@@ -15,6 +15,8 @@ import (
 	jack "github.com/PHPCraftdream/mcp-jack"
 	"github.com/PHPCraftdream/mcp-jack/client"
 	"github.com/PHPCraftdream/mcp-jack/userkey"
+
+	"github.com/PHPCraftdream/netivri/internal/cli"
 )
 
 // e2eData runs one command and returns its data.
@@ -58,7 +60,7 @@ func e2eMCPJackConnect(t *testing.T, credential string, added map[string]any) e2
 	}
 	c, err := client.NewClient(client.Config{
 		BaseURL: imported.Connection.BaseURL, Aud: imported.Connection.Aud,
-		Signer: imported.Signer, ServerKey: imported.Connection.ServerKey,
+		Signer: imported.Signer, ServerKey: imported.Connection.ServerKey, Encryption: "required",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +154,32 @@ func TestE2EMCPJackServer(t *testing.T) {
 		t.Fatalf("log: %s", got)
 	}
 
+	// The tools on the angel itself, with the real core behind them.
+	if got := agent.tool("netivri_connections", map[string]any{}); !strings.Contains(got, `"total":0`) {
+		t.Fatalf("connections: %s", got)
+	}
+	agent.tool("netivri_node_probe", map[string]any{})
+
+	// A restart keeps the flags of `up`; the same key works against the new angel.
+	agent.tool("netivri_restart", map[string]any{})
+	e2eEventually(t, "the restarted angel", func() bool {
+		code, stdout, _ := angelRun(t, h.dir, "status")
+		if code != 0 {
+			return false
+		}
+		status := angelData(t, stdout)
+		pid := angelPID(t, status)
+		if pid == h.pid {
+			return false
+		}
+		h.pid = pid
+		return true
+	})
+	e2eEventually(t, "the mcp-jack server of the new angel", func() bool {
+		_, err := agent.request("tools/list", map[string]any{})
+		return err == nil
+	})
+
 	// Lowering the access restarts the server with fewer tools.
 	e2eData(t, h.dir, "config", "set", "mcp-jack.access", "read")
 	e2eEventually(t, "the read-only tool list", func() bool {
@@ -167,5 +195,20 @@ func TestE2EMCPJackServer(t *testing.T) {
 	e2eData(t, h.dir, "config", "set", "mcp-jack.port", "none")
 	e2eEventually(t, "the mcp-jack server to stop", func() bool {
 		return e2eData(t, h.dir, "mcp-jack", "status")["listen"] == nil
+	})
+
+	// down stops the angel and with it the server.
+	e2eData(t, h.dir, "config", "set", "mcp-jack.port", port)
+	e2eData(t, h.dir, "config", "set", "mcp-jack.access", "configure")
+	admin := filepath.Join(t.TempDir(), "admin.credential")
+	owner := e2eMCPJackConnect(t, admin, e2eData(t, h.dir, "mcp-jack", "add", "admin", "--out", admin))
+	e2eEventually(t, "the mcp-jack server again", func() bool {
+		list, err := owner.request("tools/list", map[string]any{})
+		return err == nil && strings.Contains(list, "netivri_down")
+	})
+	owner.tool("netivri_down", map[string]any{"confirm": true})
+	e2eEventually(t, "the angel to stop", func() bool {
+		code, _, _ := angelRun(t, h.dir, "status")
+		return code == cli.ExitNoAngel
 	})
 }

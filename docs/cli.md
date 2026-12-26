@@ -1024,7 +1024,7 @@ does not validate (nothing is written then).
 ```
 netivri mcp-jack status
 netivri mcp-jack add {NAME} --out {FILE} [--url {URL}]
-netivri mcp-jack import {NAME} --public {FILE} [--url {URL}]
+netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}]
 netivri mcp-jack list
 netivri mcp-jack rm {NAME}
 ```
@@ -1032,25 +1032,29 @@ netivri mcp-jack rm {NAME}
 The users of the mcp-jack server, part of the running angel and off until
 `mcp-jack.port` is set ([design/mcp-jack.md](design/mcp-jack.md)). It is not a
 plain MCP server: a plain MCP client cannot connect, the client has to speak
-mcp-jack.
+mcp-jack, and every connection is encrypted. The users are `mcp-jack.users` of
+`config.ktav` ([config.md](config.md#mcp-jack-server)).
 
 - `mcp-jack status` reports `enabled`, `bind`, `port`, `access`, `url` and
-  `encryption` (what a client of that address has to set), `angel` (whether one
+  `encryption` (always `required`, while the server is on), `angel` (whether one
   runs), `listen` (where it serves) or `error` (why it does not),
   `server_public_key`, `server_kid`, `audience` and `users` (their number).
-- `mcp-jack add` makes a key, registers it and writes a credential file (private key,
-  address, server key) to `--out`, which must not exist. netivri keeps no copy
-  of the private key. `--url` is the address the client will use; without it
-  this machine at `mcp-jack.port`.
-- `mcp-jack import` registers the public key file of a client that made its own key.
-- `mcp-jack add` and `mcp-jack import` answer with `user` (`name`, `kid`), `url`,
+- `mcp-jack add` makes a key, lists its public half in `mcp-jack.users` and writes
+  a credential file (private key, address, server key) to `--out`, which must
+  not exist. netivri keeps no copy of the private key. `--url` is the address the
+  client will use; without it this machine at `mcp-jack.port`.
+- `mcp-jack import` lists the key of a client that made its own: from its public
+  key file (`--public`) or given as text (`--public-key`, unpadded base64url).
+  Exactly one of the two.
+- `mcp-jack add` and `mcp-jack import` answer with `user` (`name`, `kid`, `public_key`), `url`,
   `encryption`, `server_public_key`, `server_kid`, `audience` and, for `add`,
   `credential` (the path of the file; its contents are never printed).
 - `mcp-jack list` answers `users`; `mcp-jack rm` answers `removed`. A running angel counts
   the change at once.
 
 Errors: `USAGE` (exit 2), `MCP_JACK_USER_INVALID` (2), `MCP_JACK_KEY_INVALID` (2),
-`MCP_JACK_USER_NOT_FOUND` (5), `MCP_JACK_USER_EXISTS` (6), `FILE_EXISTS` (6).
+`MCP_JACK_USER_NOT_FOUND` (5), `MCP_JACK_USER_EXISTS` (6), `FILE_EXISTS` (6),
+`CONFIG_INVALID` (2: `config.ktav` cannot be read or changed).
 
 ### `up`
 
@@ -1768,7 +1772,7 @@ Raw proxy mappings (credentials) are never printed.
 | `PORT_IN_USE` | 6 | Listen port is taken |
 | `SERVER_PORT_AMBIGUOUS` | 6 | A shared TCP port cannot be classified: TLS match keys overlap, or a member that is not the default has no explicit SNI that its link sends (an IP literal is never sent as SNI). Set or change `sni`, or mark one member as the default; a default does not resolve overlapping keys. |
 | `MCP_JACK_USER_INVALID` | 2 | `mcp-jack add` / `mcp-jack import`: not a valid user name |
-| `MCP_JACK_KEY_INVALID` | 2 | `mcp-jack import`: the file cannot be read or is not the public key file of a user |
+| `MCP_JACK_KEY_INVALID` | 2 | `mcp-jack import`: the file cannot be read, or the file or `--public-key` is not the public key of a user |
 | `MCP_JACK_USER_NOT_FOUND` | 5 | `mcp-jack rm`: no user with this name |
 | `MCP_JACK_USER_EXISTS` | 6 | `mcp-jack add` / `mcp-jack import`: the name or the key is already registered |
 | `FILE_EXISTS` | 6 | `mcp-jack add`: the credential file already exists; nothing is overwritten |

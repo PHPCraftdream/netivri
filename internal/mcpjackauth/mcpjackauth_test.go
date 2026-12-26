@@ -6,43 +6,63 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
+	jack "github.com/PHPCraftdream/mcp-jack"
 	jackserver "github.com/PHPCraftdream/mcp-jack/server"
 	"github.com/PHPCraftdream/mcp-jack/userkey"
+
+	"github.com/PHPCraftdream/netivri/internal/config"
 )
 
 const endpoint = "http://127.0.0.1:7895/mcp-jack"
 
-func names(t *testing.T, s *Store) string {
+// list writes users into config.ktav of home.
+func list(t *testing.T, home string, users ...config.MCPJackUser) {
 	t.Helper()
-	users, err := s.Users()
+	cfg, err := config.LoadOrDefault(config.ConfigPath(home))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := make([]string, len(users))
-	for i, u := range users {
-		out[i] = u.Name
+	cfg.SetMCPJackSettings(config.MCPJack{Users: users})
+	if err := config.Save(config.ConfigPath(home), cfg); err != nil {
+		t.Fatal(err)
 	}
-	return strings.Join(out, ",")
 }
 
-func TestIssueWritesACredentialThatTheServerKnows(t *testing.T) {
+func newUser(t *testing.T, name string) config.MCPJackUser {
+	t.Helper()
+	key, err := userkey.GenerateClientKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config.MCPJackUser{Name: name, PublicKey: jack.EncodeBase64URL(key.PublicKey())}
+}
+
+func kid(t *testing.T, u config.MCPJackUser) string {
+	t.Helper()
+	user, err := UserOf(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user.KID
+}
+
+func TestIssueWritesACredentialForTheReturnedKey(t *testing.T) {
 	home := t.TempDir()
 	s := Open(home)
 	if _, ok, err := s.Identity(); err != nil || ok {
 		t.Fatalf("identity of an empty store: ok=%v err=%v", ok, err)
 	}
-	if got := names(t, s); got != "" {
-		t.Fatalf("users of an empty store = %q", got)
+	if users, err := s.Users(); err != nil || len(users) != 0 {
+		t.Fatalf("users of an empty store = %v, %v", users, err)
 	}
 	if _, err := os.Stat(s.Dir()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("reading an empty store created %s", s.Dir())
 	}
 
 	path := filepath.Join(home, "agent.credential")
-	user, err := s.Issue("agent", endpoint, path)
+	public, err := s.Issue(endpoint, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,12 +84,12 @@ func TestIssueWritesACredentialThatTheServerKnows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import the credential: %v", err)
 	}
-	if imported.Signer == nil {
-		t.Fatal("no signer in the credential")
+	if got := jack.EncodeBase64URL(imported.Signer.PublicKey()); got != public {
+		t.Fatalf("credential key %s, returned %s", got, public)
 	}
-	entry, known := s.Registry().Lookup(user.KID)
-	if !known || entry.Name != "agent" || entry.Admin {
-		t.Fatalf("registry entry = %+v known=%v", entry, known)
+	// Issue lists nobody: the configuration does that.
+	if users, err := s.Users(); err != nil || len(users) != 0 {
+		t.Fatalf("users = %v, %v", users, err)
 	}
 }
 
@@ -77,14 +97,14 @@ func TestIssueRefusals(t *testing.T) {
 	home := t.TempDir()
 	s := Open(home)
 	path := filepath.Join(home, "a.credential")
-	if _, err := s.Issue("agent", endpoint, path); err != nil {
+	if _, err := s.Issue(endpoint, path); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Issue("other", endpoint, path); !errors.Is(err, ErrExists) {
+	if _, err := s.Issue(endpoint, path); !errors.Is(err, ErrExists) {
 		t.Errorf("over an existing file: %v", err)
 	}
 	after, err := os.ReadFile(filepath.Clean(path))
@@ -92,97 +112,108 @@ func TestIssueRefusals(t *testing.T) {
 		t.Errorf("the existing credential changed: %v", err)
 	}
 	second := filepath.Join(home, "b.credential")
-	if _, err := s.Issue("agent", endpoint, second); !errors.Is(err, ErrNameTaken) {
-		t.Errorf("a taken name: %v", err)
-	}
-	if _, err := s.Issue("bad name\n", endpoint, second); !errors.Is(err, ErrName) {
-		t.Errorf("a bad name: %v", err)
-	}
-	if _, err := s.Issue("other", "ftp://nowhere", second); !errors.Is(err, ErrEndpoint) {
+	if _, err := s.Issue("ftp://nowhere", second); !errors.Is(err, ErrEndpoint) {
 		t.Errorf("a bad address: %v", err)
 	}
 	if _, err := os.Stat(second); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a refused issue left a credential: %v", err)
 	}
-	if got := names(t, s); got != "agent" {
-		t.Errorf("users = %q", got)
+	_, err = s.Issue(endpoint, filepath.Join(home, "missing", "a.credential"))
+	if err == nil || errors.Is(err, ErrExists) {
+		t.Errorf("an unwritable path: %v", err)
 	}
 }
 
-func TestImportAndRemove(t *testing.T) {
-	s := Open(t.TempDir())
-	client, err := userkey.GenerateClientKey()
+func TestParsePublicFile(t *testing.T) {
+	key, err := userkey.GenerateClientKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := userkey.ExportPublicEnvelope(client)
+	public, err := userkey.ExportPublicEnvelope(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := s.Import("laptop", append(public, '\n'))
-	if err != nil {
-		t.Fatal(err)
+	got, err := ParsePublicFile(append(public, '\n'))
+	if err != nil || got != jack.EncodeBase64URL(key.PublicKey()) {
+		t.Fatalf("key = %q, %v", got, err)
 	}
-	if _, err := s.Import("again", public); !errors.Is(err, ErrKeyTaken) {
-		t.Errorf("the same key: %v", err)
-	}
-	if _, err := s.Import("junk", []byte(`{"a":1}`)); !errors.Is(err, ErrPublicKey) {
+	if _, err := ParsePublicFile([]byte(`{"a":1}`)); !errors.Is(err, ErrPublicKey) {
 		t.Errorf("not a public key: %v", err)
 	}
-	// Another process: a second store over the same files.
-	other := Open(filepath.Dir(s.Dir()))
-	if _, known := other.Registry().Lookup(user.KID); !known {
-		t.Fatal("the other store does not see the user")
-	}
-	removed, err := other.Remove("laptop")
-	if err != nil || removed.KID != user.KID {
-		t.Fatalf("remove: %+v %v", removed, err)
-	}
-	if _, known := s.Registry().Lookup(user.KID); known {
-		t.Error("the removed user is still known")
-	}
-	if _, err := s.Remove("laptop"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("remove twice: %v", err)
-	}
 }
 
-// Parallel changes must not lose each other: every one of them loads the file.
-func TestConcurrentChanges(t *testing.T) {
-	home := t.TempDir()
-	if _, err := Open(home).ServerKey(); err != nil {
-		t.Fatal(err)
-	}
-	var wg sync.WaitGroup
-	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, err := Open(home).Issue(name, endpoint, filepath.Join(home, name+".credential")); err != nil {
-				t.Errorf("issue %s: %v", name, err)
-			}
-		}()
-	}
-	wg.Wait()
-	if got := names(t, Open(home)); got != "a,b,c,d,e,f" {
-		t.Fatalf("users = %q", got)
-	}
-}
-
-func TestBrokenRegistryLetsNobodyIn(t *testing.T) {
+// The angel keeps one registry while commands and the operator change the file.
+func TestRegistryReadsTheFileForEveryCall(t *testing.T) {
 	home := t.TempDir()
 	s := Open(home)
-	user, err := s.Issue("agent", endpoint, filepath.Join(home, "a.credential"))
+	registry := s.Registry()
+	agent := newUser(t, "agent")
+	if _, known := registry.Lookup(kid(t, agent)); known {
+		t.Fatal("a user of a missing file is known")
+	}
+
+	list(t, home, agent)
+	entry, known := registry.Lookup(kid(t, agent))
+	if !known || entry.Name != "agent" || entry.Admin {
+		t.Fatalf("entry = %+v known=%v", entry, known)
+	}
+	if view := registry.View(); len(view.Keys) != 1 || view.Keys[0].Name != "agent" {
+		t.Errorf("view = %+v", view)
+	}
+	if _, ok := registry.LookupInvite("none"); ok {
+		t.Error("an invite appeared")
+	}
+	for id, want := range map[string]bool{kid(t, agent): true, "other": false} {
+		var known bool
+		if err := registry.WithAdmission(id, func(_ jackserver.RegistryEntry, ok bool) error { known = ok; return nil }); err != nil || known != want {
+			t.Errorf("admission of %s: known=%v err=%v", id, known, err)
+		}
+	}
+	if err := registry.Update(func(*jackserver.StateEdit) error { return nil }); err == nil {
+		t.Error("the registry took a change")
+	}
+
+	list(t, home)
+	if _, known := registry.Lookup(kid(t, agent)); known {
+		t.Error("the removed user is still known")
+	}
+}
+
+func TestBrokenConfigurationLetsNobodyIn(t *testing.T) {
+	home := t.TempDir()
+	s := Open(home)
+	agent := newUser(t, "agent")
+	list(t, home, agent)
+	if err := os.WriteFile(config.ConfigPath(home), []byte("mcp-jack: {"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, known := s.Registry().Lookup(kid(t, agent)); known {
+		t.Error("a broken file still knows the user")
+	}
+	if _, err := s.Users(); err == nil {
+		t.Error("a broken file lists users")
+	}
+}
+
+func TestUsersAreSortedByName(t *testing.T) {
+	home := t.TempDir()
+	list(t, home, newUser(t, "zed"), newUser(t, "amy"))
+	users, err := Open(home).Users()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Dir(), usersName), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
+	names := make([]string, len(users))
+	for i, u := range users {
+		names[i] = u.Name
+		if u.KID == "" || u.PublicKey == "" {
+			t.Errorf("user = %+v", u)
+		}
 	}
-	if _, known := s.Registry().Lookup(user.KID); known {
-		t.Error("a broken registry still knows the user")
+	if got := strings.Join(names, ","); got != "amy,zed" {
+		t.Errorf("users = %q", got)
 	}
-	if _, err := s.Users(); err == nil {
-		t.Error("a broken registry lists users")
+	if _, err := UserOf(config.MCPJackUser{Name: "x", PublicKey: "short"}); !errors.Is(err, ErrPublicKey) {
+		t.Errorf("a bad key: %v", err)
 	}
 }
 
@@ -226,115 +257,21 @@ func TestBrokenServerKeyStopsEverything(t *testing.T) {
 		t.Error("a short seed gave an identity")
 	}
 	path := filepath.Join(home, "a.credential")
-	if _, err := s.Issue("agent", endpoint, path); err == nil {
+	if _, err := s.Issue(endpoint, path); err == nil {
 		t.Error("a short seed issued a key")
-	}
-	client, err := userkey.GenerateClientKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	public, err := userkey.ExportPublicEnvelope(client)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Import("laptop", public); err == nil {
-		t.Error("a short seed imported a key")
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a credential was written: %v", err)
 	}
 }
 
-func TestUnusableDirectoryLetsNobodyIn(t *testing.T) {
+func TestUnusableDirectoryGivesNoServerKey(t *testing.T) {
 	home := t.TempDir()
 	// A file where the directory has to be.
 	if err := os.WriteFile(filepath.Join(home, dirName), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := Open(home)
-	if _, err := s.ServerKey(); err == nil {
+	if _, err := Open(home).ServerKey(); err == nil {
 		t.Error("a key was made")
-	}
-	if _, err := s.Remove("agent"); err == nil {
-		t.Error("a user was removed")
-	}
-	registry := s.Registry()
-	if _, ok := registry.Lookup("kid"); ok {
-		t.Error("a user is known")
-	}
-	if _, ok := registry.LookupInvite("id"); ok {
-		t.Error("an invite is known")
-	}
-	if view := registry.View(); len(view.Keys) != 0 {
-		t.Errorf("view = %+v", view)
-	}
-	called := false
-	err := registry.WithAdmission("kid", func(jackserver.RegistryEntry, bool) error { called = true; return nil })
-	if err == nil || called {
-		t.Errorf("admission: called=%v err=%v", called, err)
-	}
-}
-
-func TestRegistry(t *testing.T) {
-	home := t.TempDir()
-	s := Open(home)
-	user, err := s.Issue("agent", endpoint, filepath.Join(home, "a.credential"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	registry := s.Registry()
-	if view := registry.View(); len(view.Keys) != 1 || view.Keys[0].Name != "agent" {
-		t.Errorf("view = %+v", view)
-	}
-	if _, ok := registry.LookupInvite("none"); ok {
-		t.Error("an invite appeared")
-	}
-	for kid, want := range map[string]bool{user.KID: true, "other": false} {
-		var known bool
-		if err := registry.WithAdmission(kid, func(_ jackserver.RegistryEntry, ok bool) error { known = ok; return nil }); err != nil || known != want {
-			t.Errorf("admission of %s: known=%v err=%v", kid, known, err)
-		}
-	}
-	refusal := errors.New("no")
-	if err := registry.Update(func(*jackserver.StateEdit) error { return refusal }); !errors.Is(err, refusal) {
-		t.Errorf("update = %v", err)
-	}
-}
-
-type publicOnly []byte
-
-func (p publicOnly) PublicKey() []byte { return p }
-
-func TestImportRefusesTheServerItselfAndBadNames(t *testing.T) {
-	home := t.TempDir()
-	s := Open(home)
-	key, err := s.ServerKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	own, err := userkey.ExportPublicEnvelope(publicOnly(publicOf(key)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Import("self", own); !errors.Is(err, ErrKeyTaken) {
-		t.Errorf("the server key as a user: %v", err)
-	}
-	if _, err := s.Import("bad\nname", own); !errors.Is(err, ErrName) {
-		t.Errorf("a bad name: %v", err)
-	}
-	if got := names(t, s); got != "" {
-		t.Errorf("users = %q", got)
-	}
-}
-
-func TestIssueThatCannotWriteRegistersNobody(t *testing.T) {
-	home := t.TempDir()
-	s := Open(home)
-	_, err := s.Issue("agent", endpoint, filepath.Join(home, "missing", "a.credential"))
-	if err == nil || errors.Is(err, ErrExists) {
-		t.Fatalf("err = %v", err)
-	}
-	if got := names(t, s); got != "" {
-		t.Fatalf("users = %q", got)
 	}
 }

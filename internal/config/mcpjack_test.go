@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,7 @@ func TestMCPJackSaveRoundTripKeepsComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.MCPJackSettings() != (MCPJack{Port: 7895, Access: MCPJackConfigure}) {
+	if !reflect.DeepEqual(got.MCPJackSettings(), MCPJack{Port: 7895, Access: MCPJackConfigure}) {
 		t.Fatalf("loaded = %+v", got.MCPJackSettings())
 	}
 
@@ -51,7 +52,7 @@ func TestMCPJackSaveRoundTripKeepsComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.MCPJackSettings() != (MCPJack{Port: 7896}) {
+	if !reflect.DeepEqual(got.MCPJackSettings(), MCPJack{Port: 7896}) {
 		t.Fatalf("loaded = %+v", got.MCPJackSettings())
 	}
 
@@ -135,5 +136,117 @@ func TestMCPJackEndpointAndLoopback(t *testing.T) {
 		if m.Endpoint() != c.endpoint || m.Loopback() != c.loopback {
 			t.Errorf("bind %q: endpoint %q loopback %v", c.bind, m.Endpoint(), m.Loopback())
 		}
+	}
+}
+
+const (
+	testUserKey  = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+	testUserKey2 = "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw"
+)
+
+func userNames(t *testing.T, path string) []string {
+	t.Helper()
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := cfg.MCPJackSettings().Users
+	names := make([]string, 0, len(users))
+	for _, u := range users {
+		names = append(names, u.Name)
+	}
+	return names
+}
+
+// Users are added to and removed from a file in any of its shapes, without
+// losing what else it holds. Names that look like other Ktav values stay names.
+func TestMCPJackUsersInAnExistingFile(t *testing.T) {
+	for shape, source := range map[string]string{
+		"no section":  "## my note\nlisten: {\n    port: 7890\n}\n",
+		"a block":     "## my note\nmcp-jack: {\n    port: 7895\n}\n",
+		"dotted keys": "## my note\nmcp-jack.port: 7895\n",
+	} {
+		path := filepath.Join(t.TempDir(), "config.ktav")
+		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set := func(users ...MCPJackUser) {
+			t.Helper()
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("%s: %v", shape, err)
+			}
+			m := cfg.MCPJackSettings()
+			m.Users = users
+			cfg.SetMCPJackSettings(m)
+			if err := Save(path, cfg); err != nil {
+				t.Fatalf("%s: save %v: %v", shape, users, err)
+			}
+		}
+		first := MCPJackUser{Name: "123", PublicKey: testUserKey}
+		second := MCPJackUser{Name: "true", PublicKey: testUserKey2}
+		set(first)
+		set(first, second)
+		if got := userNames(t, path); !reflect.DeepEqual(got, []string{"123", "true"}) {
+			t.Fatalf("%s: users = %v", shape, got)
+		}
+		set(second)
+		if got := userNames(t, path); !reflect.DeepEqual(got, []string{"true"}) {
+			t.Fatalf("%s: after a removal = %v", shape, got)
+		}
+		set()
+		if got := userNames(t, path); len(got) != 0 {
+			t.Fatalf("%s: after the last = %v", shape, got)
+		}
+		text, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(text), "## my note") || strings.Contains(string(text), testUserKey2) {
+			t.Fatalf("%s:\n%s", shape, text)
+		}
+	}
+}
+
+func TestValidateMCPJackUsers(t *testing.T) {
+	good := MCPJackUser{Name: "laptop", PublicKey: testUserKey}
+	other := MCPJackUser{Name: "phone", PublicKey: testUserKey2}
+	if _, err := good.Key(); err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	cfg := Default()
+	cfg.SetMCPJackSettings(MCPJack{Users: []MCPJackUser{good, other}})
+	if err := cfg.validateMCPJack(); err != nil {
+		t.Fatalf("two users with the server off: %v", err)
+	}
+	for name, users := range map[string][]MCPJackUser{
+		"empty name":  {{PublicKey: testUserKey}},
+		"spaced name": {{Name: "a b", PublicKey: testUserKey}},
+		"no key":      {{Name: "a"}},
+		"short key":   {{Name: "a", PublicKey: "c2hvcnQ"}},
+		"not base64":  {{Name: "a", PublicKey: "!!!"}},
+		"same name":   {good, {Name: "laptop", PublicKey: testUserKey2}},
+		"same key":    {good, {Name: "phone", PublicKey: testUserKey}},
+	} {
+		cfg.SetMCPJackSettings(MCPJack{Users: users})
+		if err := cfg.validateMCPJack(); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestMCPJackSettingsAreACopy(t *testing.T) {
+	cfg := Default()
+	users := []MCPJackUser{{Name: "a", PublicKey: testUserKey}}
+	cfg.SetMCPJackSettings(MCPJack{Users: users})
+	users[0].Name = "changed"
+	got := cfg.MCPJackSettings()
+	got.Users[0].Name = "changed too"
+	if name := cfg.MCPJackSettings().Users[0].Name; name != "a" {
+		t.Fatalf("name = %q", name)
+	}
+	cfg.SetMCPJackSettings(MCPJack{Users: []MCPJackUser{}})
+	if cfg.MCPJack != nil {
+		t.Fatalf("an empty list kept the section: %+v", cfg.MCPJack)
 	}
 }

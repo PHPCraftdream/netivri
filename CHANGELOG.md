@@ -23,7 +23,6 @@ versions; every such change is listed here.
 - The keys that may call it are listed in `mcp-jack.users` of `config.ktav`;
   `netivri mcp-jack status|add|import|list|rm` and the mcp-jack entry of the
   Service screen manage them.
-
 - Android binaries (`arm64`, `arm`, `amd64`, `386`) in the release, for apps
   that run netivri as a child process. See docs/release.md.
 
