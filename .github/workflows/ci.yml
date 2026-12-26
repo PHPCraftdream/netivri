@@ -548,16 +548,30 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/test-android.sh build/android/amd64/netivri
 
+  # The one job that says whether the run passed. It asks the API for the
+  # conclusion of every job: `needs.*.result` showed neither failure nor
+  # cancelled for macOS jobs that no runner picked up, and the gate passed.
   ci-ok:
     if: always()
     needs: [setup, lint, unit, integration, e2e, bench, npm, linux-static, android]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
     steps:
       - name: Aggregate result
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" || "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "one or more CI jobs failed or were cancelled"
+          echo "${NEEDS}"
+          jobs="repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100"
+          bad="$(gh api --paginate "${jobs}" --jq '.jobs[]
+            | select(.name != "ci-ok" and .conclusion != "success" and .conclusion != "skipped")
+            | "\(.name): \(.conclusion // .status)"')"
+          if [[ -n "${bad}" ]]; then
+            echo "CI jobs that did not pass:"
+            echo "${bad}"
             exit 1
           fi
           echo "all CI jobs passed"
