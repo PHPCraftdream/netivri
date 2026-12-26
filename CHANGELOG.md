@@ -8,21 +8,21 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
 ### Added
 
 - **Remote control through mcp-jack.** The angel can serve an mcp-jack server
-  (`mcp-jack.port`, `mcp-jack.bind`, `mcp-jack.access`; off by default):
-  status, statistics, the log with search and, on the `configure` level,
-  changes of accounts, subscriptions, servers and settings. Every request is
-  signed by a registered key; on a network address it is also encrypted. It is
-  not a plain MCP server: the client has to speak mcp-jack. See
+  (`mcp-jack.port`, `mcp-jack.bind`, `mcp-jack.access`; off by default).
+  Every request is signed by a registered key and every connection is
+  encrypted. Tools show the status, statistics, live connections and the log
+  with search, and, depending on the access level, close connections, restart
+  or stop the proxy and change accounts, subscriptions, servers and settings.
+  It is not a plain MCP server: the client has to speak mcp-jack. See
   docs/design/mcp-jack.md.
-- `netivri mcp-jack status|add|import|list|rm` and the mcp-jack entry of the
-  Service screen manage the users of that server.
-
-## [0.1.2] - 2026-12-25
-
-### Added
+- The keys that may call it are listed in `mcp-jack.users` of `config.ktav`;
+  `netivri mcp-jack status|add|import|list|rm` and the mcp-jack entry of the
+  Service screen manage them.
 
 - Android binaries (`arm64`, `arm`, `amd64`, `386`) in the release, for apps
   that run netivri as a child process. See docs/release.md.
@@ -37,6 +37,13 @@ versions; every such change is listed here.
 - The header of a file written by 0.1.1 or earlier ("rewritten on change,
   comments are not preserved") is replaced by `## Managed by netivri.` on
   the first change that edits the file.
+
+### Security
+
+- Updated `github.com/klauspost/compress` to 1.20.2 (GHSA-fpmh-frq8-7rj8, a
+  panic in zstd decoding) and `github.com/insomniacslk/dhcp` to `c76316d4aa82`
+  (GHSA-jp3c-6v3g-mpxv, denial of service by a malformed IPv4 packet). Both are
+  dependencies of the embedded Mihomo.
 
 ### Fixed
 
