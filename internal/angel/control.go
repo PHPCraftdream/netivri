@@ -176,6 +176,14 @@ type ServerInfo struct {
 	Ambiguous      uint64   `json:"ambiguous,omitempty"`
 }
 
+// MCPJackInfo describes the mcp-jack server of the running
+// instance.
+type MCPJackInfo struct {
+	Listen string `json:"listen,omitempty"`
+	Access string `json:"access"`
+	Error  string `json:"error,omitempty"` // why it does not serve
+}
+
 // Status is the live answer of GET /v1/status.
 type Status struct {
 	Angel      string   `json:"angel"`
@@ -202,6 +210,7 @@ type Status struct {
 	Affinity *AffinityInfo     `json:"affinity,omitempty"`
 	Refresh  *RefreshInfo      `json:"refresh,omitempty"`
 	Reload   *ReloadInfo       `json:"reload,omitempty"`
+	MCPJack  *MCPJackInfo      `json:"mcp-jack,omitempty"`
 }
 
 // Server is the loopback control HTTP server. It always binds 127.0.0.1:0,

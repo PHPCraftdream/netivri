@@ -31,6 +31,11 @@ var dualScenarios = map[string]func(t *testing.T){}
 // dual run, each with the reason: they change nothing that is stored, or the
 // effect is a running process and not a file.
 var dualNoScenario = map[string]string{
+	"mcp-jack.status":    "read-only",
+	"mcp-jack.list":      "read-only",
+	"mcp-jack.add":       "writes a random key to a file and the mcp-jack registry, not to config.ktav; the screen test runs both through the same operation",
+	"mcp-jack.import":    "changes the mcp-jack registry only, not config.ktav; the screen test runs it through the same operation",
+	"mcp-jack.remove":    "changes the mcp-jack registry only, not config.ktav; the screen test runs it through the same operation",
 	"provider.list":      "read-only",
 	"provider.preview":   "read-only: stores nothing",
 	"provider.countries": "read-only on the CLI; the shell picker stores the account choice through account.country",

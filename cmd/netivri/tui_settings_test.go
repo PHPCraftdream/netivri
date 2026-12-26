@@ -18,6 +18,7 @@ var settingsKeys = []string{
 	"auth.login", "auth.password", "auth.allow_init_remote",
 	"fetch.proxy", "fetch.mode", "fetch.update_interval",
 	"chain.pre_socks5", "chain.post_socks5",
+	"mcp-jack.port", "mcp-jack.bind", "mcp-jack.access",
 }
 
 type settingsFixture struct {
@@ -114,10 +115,10 @@ func TestSettingsListShowsGroupsAndSafeValues(t *testing.T) {
 	if f.s.selected != "listen" {
 		t.Fatalf("selected group = %q, want listen", f.s.selected)
 	}
-	if len(f.s.list.Rows) != 4 {
-		t.Fatalf("rows = %d, want 4", len(f.s.list.Rows))
+	if len(f.s.list.Rows) != 5 {
+		t.Fatalf("rows = %d, want 5", len(f.s.list.Rows))
 	}
-	for i, want := range [][2]string{{"Listen", "3 keys"}, {"Auth", "3 keys"}, {"Fetch", "3 keys"}, {"Chain", "2 keys"}} {
+	for i, want := range [][2]string{{"Listen", "3 keys"}, {"Auth", "3 keys"}, {"Fetch", "3 keys"}, {"Chain", "2 keys"}, {"mcp-jack", "3 keys"}} {
 		got := f.s.list.Rows[i].Cells
 		if got[0] != want[0] || got[1] != want[1] {
 			t.Errorf("row %d = %v, want %v", i, got, want)
@@ -263,6 +264,9 @@ func TestSettingsFieldOpensTheRightPrompt(t *testing.T) {
 		{id: "fetch.update_interval", kind: tui.TextPrompt, skipValue: true},
 		{id: "chain.pre_socks5", kind: tui.SecretPrompt, value: ""},
 		{id: "chain.post_socks5", kind: tui.SecretPrompt, value: ""},
+		{id: "mcp-jack.port", kind: tui.NumberPrompt, value: "0"},
+		{id: "mcp-jack.bind", kind: tui.TextPrompt, value: ""},
+		{id: "mcp-jack.access", kind: tui.TextPrompt, value: ""},
 	}
 	for _, tc := range cases {
 		f.s.dialog, f.s.prompt, f.s.promptKey = nil, nil, ""
@@ -280,8 +284,12 @@ func TestSettingsFieldOpensTheRightPrompt(t *testing.T) {
 		if !tc.skipValue && p.Value != tc.value {
 			t.Errorf("%s: preset value = %q, want %q", tc.id, p.Value, tc.value)
 		}
-		if tc.id == "listen.port" {
-			if p.Min == nil || *p.Min != 1 || p.Max == nil || *p.Max != 65535 {
+		if tc.kind == tui.NumberPrompt {
+			lowest := 1
+			if tc.id == "mcp-jack.port" {
+				lowest = 0 // off
+			}
+			if p.Min == nil || *p.Min != lowest || p.Max == nil || *p.Max != 65535 {
 				t.Errorf("%s: min/max = %v/%v", tc.id, p.Min, p.Max)
 			}
 		}
@@ -412,7 +420,7 @@ func TestSettingsLoadErrorStillRenders(t *testing.T) {
 }
 
 func TestSettingsFrameContract(t *testing.T) {
-	for _, gi := range []string{"listen", "auth", "fetch", "chain"} {
+	for _, gi := range []string{"listen", "auth", "fetch", "chain", "mcp-jack"} {
 		f := newSettingsFixture(t)
 		f.selectGroup(gi)
 		for _, drilled := range []bool{false, true} {
@@ -562,7 +570,7 @@ func TestSettingsParityRefs(t *testing.T) {
 			t.Errorf("missing %s in %v", r, f.s.ParityRefs())
 		}
 	}
-	if len(got) != 12 {
-		t.Errorf("refs = %d, want 12", len(got))
+	if len(got) != 15 {
+		t.Errorf("refs = %d, want 15", len(got))
 	}
 }

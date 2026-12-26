@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/PHPCraftdream/netivri/internal/angel"
 	"github.com/PHPCraftdream/netivri/internal/cli"
+	"github.com/PHPCraftdream/netivri/internal/mcpjackauth"
 	"github.com/PHPCraftdream/netivri/internal/tui"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -275,9 +276,15 @@ func TestServiceFrameContract(t *testing.T) {
 		f := newServiceFixture(t, running)
 		f.checks = []doctorCheck{{Name: "config", Status: doctorOK}, {Name: "account alice", Status: doctorFail, Detail: strings.Repeat("a long detail ", 12)}}
 		f.key("c")
-		for _, row := range []int{0, 1, 2} {
+		// A long server key and user names have to fit too.
+		f.s.mcpJack = mcpJackView{
+			status: McpJackStatusResult{Enabled: true, URL: "http://192.0.2.100:7895/mcp-jack", Access: "configure", ServerPublicKey: strings.Repeat("k", 43), Encryption: "required"},
+			users:  []mcpjackauth.User{{Name: strings.Repeat("n", 64), KID: strings.Repeat("i", 43)}},
+		}
+		f.s.refresh()
+		for _, row := range []int{0, 1, 2, 3} {
 			f.s.list.Selected = row
-			f.s.selected = []string{"angel", "checks", "accounts"}[row]
+			f.s.selected = []string{"angel", "checks", "accounts", "mcp-jack"}[row]
 			f.s.refresh()
 			for _, size := range [][2]int{{60, 16}, {80, 24}, {100, 30}, {120, 40}} {
 				f.s.workspace.Drilled = row%2 == 0 // below 100 columns the card shows only when drilled
@@ -317,7 +324,7 @@ func TestServiceParityRefs(t *testing.T) {
 	for _, r := range f.s.ParityRefs() {
 		got[r] = true
 	}
-	for _, want := range []string{"service/list", "service/start", "service/stop", "service/restart", "service/checks"} {
+	for _, want := range []string{"service/list", "service/start", "service/stop", "service/restart", "service/checks", "service/mcp-jack-add", "service/mcp-jack-import", "service/mcp-jack-remove"} {
 		if !got[want] {
 			t.Errorf("missing %s in %v", want, f.s.ParityRefs())
 		}

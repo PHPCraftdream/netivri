@@ -84,6 +84,11 @@ var parityCatalog = []capability{
 	{ID: "service.down", CLI: []string{"down"}, TUI: []string{"service/stop"}},
 	{ID: "service.status", CLI: []string{"status", "status --full", "status --watch", "status --interval"}, TUI: []string{"service/list"}},
 	{ID: "service.doctor", CLI: []string{"doctor"}, TUI: []string{"service/checks"}},
+	{ID: "mcp-jack.status", CLI: []string{"mcp-jack status"}, TUI: []string{"service/list"}},
+	{ID: "mcp-jack.list", CLI: []string{"mcp-jack list"}, TUI: []string{"service/list"}},
+	{ID: "mcp-jack.add", CLI: []string{"mcp-jack add", "mcp-jack add --out", "mcp-jack add --url"}, TUI: []string{"service/mcp-jack-add"}},
+	{ID: "mcp-jack.import", CLI: []string{"mcp-jack import", "mcp-jack import --public", "mcp-jack import --url"}, TUI: []string{"service/mcp-jack-import"}},
+	{ID: "mcp-jack.remove", CLI: []string{"mcp-jack rm"}, TUI: []string{"service/mcp-jack-remove"}},
 	{ID: "service.logs", CLI: []string{"logs", "logs --follow", "logs --level", "logs --since", "logs --tail"},
 		TUI: []string{"logs/list", "logs/follow", "logs/level", "logs/since", "logs/tail", "logs/search"}},
 	{ID: "service.stats", CLI: []string{"stats", "stats --sub", "stats --country", "stats --node", "stats --since", "stats --by", "stats --account"},
@@ -95,7 +100,7 @@ var parityCatalog = []capability{
 
 	// Global settings: file only today
 	{ID: "settings.global", CLI: []string{"config get", "config set"},
-		TUI: []string{"settings/list", "settings/listen.allowed_clients", "settings/auth.login", "settings/auth.password", "settings/auth.allow_init_remote", "settings/fetch.proxy", "settings/fetch.mode", "settings/fetch.update_interval", "settings/chain.pre_socks5", "settings/chain.post_socks5"}},
+		TUI: []string{"settings/list", "settings/listen.allowed_clients", "settings/auth.login", "settings/auth.password", "settings/auth.allow_init_remote", "settings/fetch.proxy", "settings/fetch.mode", "settings/fetch.update_interval", "settings/chain.pre_socks5", "settings/chain.post_socks5", "settings/mcp-jack.port", "settings/mcp-jack.bind", "settings/mcp-jack.access"}},
 
 	// The shell's own navigation
 	{ID: "frame.tabs", TUI: []string{"frame/tabs"}, Exempt: []exemption{permanent("cli", "navigation of the shell")}},

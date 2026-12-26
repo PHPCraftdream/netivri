@@ -663,7 +663,13 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 		return &cli.Error{Code: "INTERNAL", Message: "generate control token: " + err.Error(), Exit: cli.ExitInternal}
 	}
 	startedAt := time.Now().UTC().Format(time.RFC3339)
-	status := func() angel.Status { return live.status(startedAt) }
+	mcpJack := &mcpJackService{home: opts.Home, logf: logf, warnf: warnf}
+	live.onConfig = mcpJack.apply
+	status := func() angel.Status {
+		s := live.status(startedAt)
+		s.MCPJack = mcpJack.info()
+		return s
+	}
 	ctrl, err := angel.StartServer(token, status, requestStop)
 	if err != nil {
 		live.close()
@@ -676,6 +682,7 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 	// `down` sees them), the control server follows, and the state file
 	// disappears last.
 	shutdown := func() {
+		mcpJack.close()
 		live.close()
 		_ = ctrl.Close()
 		angel.RemoveStateIf(opts.Home, st.PID, st.Token)

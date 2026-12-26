@@ -21,8 +21,8 @@ The file is read with the official Go binding
 ## Editing from the command line
 
 `netivri config get [{KEY}]` prints the effective values: those of the
-file, or the defaults when the file is missing. Without {KEY} all four
-groups (`listen`, `auth`, `fetch`, `chain`) are printed; with a {KEY} only
+file, or the defaults when the file is missing. Without {KEY} all five
+groups (`listen`, `auth`, `fetch`, `chain`, `mcp-jack`) are printed; with a {KEY} only
 the group that holds it. `auth.password` appears only as `set` or
 `not set` — the hash and the `init` placeholder are never shown. `fetch.proxy`
 appears as `scheme://host:port` with an `auth` boolean. The redacted value
@@ -68,6 +68,9 @@ seconds and applies it; the command itself never restarts anything.
 | `fetch.update_interval` | string | *(empty)* = `1h` | How often the running angel re-fetches every subscription. A duration from `5m` to `168h` (`30m`, `1h`, `12h`), or `off`. See [`docs/design/live-reload.md`](design/live-reload.md). |
 | `chain.pre_socks5` | ordered array of strings (legacy scalar accepted) | `[]` | Default proxy list netivri connects through to reach a VPN node: `socks5://`, `http://` or `https://` `[user:password@]host:port` URLs, or `none` to disable this side. See "SOCKS5 chain" below. |
 | `chain.post_socks5` | ordered array of strings (legacy scalar accepted) | `[]` | Default proxy list for traffic after the VPN node (or directly, for traffic without a route): same entries as `chain.pre_socks5`. |
+| `mcp-jack.port` | integer | `0` = off | Port of the mcp-jack server of the angel; a plain MCP client cannot connect to it ([design/mcp-jack.md](design/mcp-jack.md)). Must differ from `listen.port` and the server ports. |
+| `mcp-jack.bind` | string | `127.0.0.1` | Address of the mcp-jack server, an IP address or `localhost`. On any address but loopback every request must be encrypted. |
+| `mcp-jack.access` | string | `read` | What the users of the mcp-jack server may do: `read`, `operate` or `configure`. |
 | `subscriptions` | array | `[]` | Provider subscriptions: objects with `name`, `url` (secret!) and optional `via` (a per-subscription proxy, same scheme rules as `fetch.proxy`, wins over it; `fetch.mode` says how it is used) and optional ordered `pre_socks5` and `post_socks5` arrays (same entries as `chain.*`; legacy scalar URLs load as singleton lists). Names must be unique and non-empty. |
 | `accounts` | array | `[]` | Proxy accounts: objects with required unique `login` (1–64 ASCII letters, digits, `.`, `_`, `@`, `-`), required `password` (`init` or argon2id PHC hash), optional `provider` (the name of a subscription: 1–64 characters of `A-Za-z0-9._-`; or up to 16 names separated by commas, in priority order), and optional `exit_country` (two ASCII letters, normalized uppercase; or up to 32 codes separated by commas, in priority order, with `*` for "any other country"), optional `exit` (empty/absent for default `route`, or `direct`), optional `allowed_clients` (the same rule list as `listen.allowed_clients`, restricting the addresses this account may authenticate from; enforced before password verification, so an `init` account cannot be claimed from a disallowed address), and optional ordered `pre_socks5` and `post_socks5` arrays (same entries as `chain.*`, or `none` to disable and replace the inherited list for that side). Legacy scalar URLs load as singleton lists. Direct requires empty provider and exit_country; explicitly configured account pre-proxy is rejected except `none`, inherited pre-proxy is ignored, and effective post-proxy may be used directly. |
 | `servers` | array | `[]` | Inbound server endpoint objects; see [Server listeners](#server-listeners). Each has `name`, `protocol`, optional `bind`, `port`, `accounts`, optional `public_host`, and flattened protocol-specific option keys. Credentials/material are kept separately in `{HOME}/server-secrets.ktav`. |
@@ -80,6 +83,19 @@ seconds and applies it; the command itself never restarts anything.
 `provider` and `exit_country` may each hold a list: items separated by commas, blanks around a comma ignored, a repeated item kept once. In `exit_country` a `*` item stands for every country the list does not name, nodes of an unknown country included, at its place in the order (`DE,*` is DE first, then everything else; `*` alone is any country). On load the lists are normalized in memory to the canonical form (`DE,NL`, `main,backup`), and the commands store them that way. The order is the priority: the countries first, then, inside a country, the providers (`provider: main,backup` with `exit_country: DE,NL` tries `main` in DE, `backup` in DE, `main` in NL, `backup` in NL). See [`docs/design/accounts.md`](design/accounts.md).
 
 Account writes validate the entire resulting configuration before saving; validation failures return `CONFIG_INVALID` and persist no changes. Batch account writes are atomic. An account route-to-direct or direct-to-route change applies in place only when at least one account route has stored nodes both before and after, keeping existing connections. The first node-backed route appearing or last disappearing (including the first explicit direct route on a default-only instance), direct-only changes, and changes after the last node-backed route restart the listener. Keeping another account's node-backed route through a flip preserves connections. Adding an account always restarts, as with `account add`; default-node changes retain their usual restart behavior. When adding or changing servers for explicit-direct-only accounts, the listener restarts if the core reports the change unsupported in place; other server transaction errors leave the current configuration running and appear in `status`.
+
+## mcp-jack server
+
+```
+mcp-jack: {
+    port: 7895
+    access: configure
+}
+```
+
+Off unless `port` is set. Its users are not in this file: `netivri mcp-jack add`,
+`import`, `list`, `rm` manage them in `{HOME}/mcp-jack/`. See
+[design/mcp-jack.md](design/mcp-jack.md).
 
 ## Server listeners
 

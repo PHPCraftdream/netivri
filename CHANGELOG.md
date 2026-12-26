@@ -8,6 +8,18 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- **Remote control through mcp-jack.** The angel can serve an mcp-jack server
+  (`mcp-jack.port`, `mcp-jack.bind`, `mcp-jack.access`; off by default):
+  status, statistics, the log with search and, on the `configure` level,
+  changes of accounts, subscriptions, servers and settings. Every request is
+  signed by a registered key; on a network address it is also encrypted. It is
+  not a plain MCP server: the client has to speak mcp-jack. See
+  docs/design/mcp-jack.md.
+- `netivri mcp-jack status|add|import|list|rm` and the mcp-jack entry of the
+  Service screen manage the users of that server.
+
 ## [0.1.2] - 2026-12-25
 
 ### Added

@@ -36,6 +36,7 @@ type Config struct {
 	Auth          Auth           `json:"auth"`
 	Fetch         Fetch          `json:"fetch"`
 	Chain         Chain          `json:"chain"`
+	MCPJack       *MCPJack       `json:"mcp-jack,omitempty"`
 	Subscriptions []Subscription `json:"subscriptions,omitempty"`
 	Accounts      []Account      `json:"accounts,omitempty"`
 	Servers       []Server       `json:"servers,omitempty"`
@@ -263,6 +264,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := validateServers(c); err != nil {
+		return err
+	}
+	if err := c.validateMCPJack(); err != nil {
 		return err
 	}
 	return c.validateInitAuthScope()

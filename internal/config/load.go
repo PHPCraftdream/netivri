@@ -135,6 +135,7 @@ func Load(path string) (*Config, error) {
 	if cfg.Listen.AllowedClients == "" {
 		cfg.Listen.AllowedClients = AllowedClientsAny
 	}
+	cfg.SetMCPJackSettings(cfg.MCPJackSettings()) // an empty section is none
 	return cfg, nil
 }
 
