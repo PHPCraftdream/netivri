@@ -493,3 +493,37 @@ func TestBoundedListenerLimitsTheTotal(t *testing.T) {
 		t.Fatal("one more was taken")
 	}
 }
+
+// `jack bridge` takes an answer only as one line, with the client that relays
+// it: the legacy handshake of a stdio MCP client included.
+func TestAnswersAreOneLine(t *testing.T) {
+	user, transport := inMemory(t, true)
+	c := user.client(t, transport, "required")
+	for method, params := range map[string]map[string]any{
+		"initialize": {"protocolVersion": "2025-11-25", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "1"}},
+		"tools/list": {},
+		"tools/call": {"name": "who", "arguments": map[string]any{}},
+	} {
+		body, err := c.Call(deadline(t), method, params)
+		if err != nil || len(body) == 0 || bytes.ContainsAny(body, "\r\n") {
+			t.Errorf("%s: %q %v", method, body, err)
+		}
+	}
+}
+
+func TestSingleLine(t *testing.T) {
+	handler := singleLine(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "9")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte("{\"a\":1}\r\n"))
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, Path, nil))
+	if rec.Code != http.StatusAccepted || rec.Body.String() != `{"a":1}` || rec.Header().Get("Content-Length") != "" || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %q %v", rec.Code, rec.Body.String(), rec.Header())
+	}
+	if singleLine(nil) != nil {
+		t.Fatal("no handler became one")
+	}
+}

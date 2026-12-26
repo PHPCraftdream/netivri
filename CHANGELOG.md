@@ -8,7 +8,7 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
-## [0.1.2] - 2026-12-26
+## [0.2.0] - 2026-12-26
 
 ### Added
 
@@ -18,7 +18,8 @@ versions; every such change is listed here.
   encrypted. Tools show the status, statistics, live connections and the log
   with search, and, depending on the access level, close connections, restart
   or stop the proxy and change accounts, subscriptions, servers and settings.
-  It is not a plain MCP server: the client has to speak mcp-jack. See
+  It is not a plain MCP server: the client has to speak mcp-jack (`jack bridge`,
+  ssjack, an SDK). `netivri help mcp-jack` is the setup guide. See
   docs/design/mcp-jack.md.
 - The keys that may call it are listed in `mcp-jack.users` of `config.ktav`;
   `netivri mcp-jack status|add|import|list|rm` and the mcp-jack entry of the

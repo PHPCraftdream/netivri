@@ -20,11 +20,25 @@ netivri mcp-jack add agent --out agent.credential
 netivri up
 ```
 
-The client imports `agent.credential`, for example with ssjack:
+**`netivri help mcp-jack` is the setup guide** (`--json` for the same as data),
+written for an agent that has only the binary. The clients it describes:
 
-```sh
-ssjack jack import --server proxy --account agent --create --key-file agent.credential --encryption required
-```
+- `jack bridge` (Linux and macOS; `go install
+  github.com/PHPCraftdream/mcp-jack/cmd/jack@v0.1.0`) is a stdio MCP server any
+  MCP client can start. Its configuration is made of the output of
+  `netivri mcp-jack add`, and the credential file is its key (`key_format:
+  "credential"`). The configuration and the key have mode 0600 in a directory
+  with mode 0700. The MCP client has to speak MCP 2025-11-25. An e2e test runs
+  the configuration of the guide against a real angel.
+- [ssjack](https://github.com/PHPCraftdream/ssjack), on Windows too: a person
+  imports the key once, with the vault password:
+
+  ```sh
+  ssjack jack import --server proxy --account agent --create --key-file agent.credential --encryption required
+  ```
+
+  and then starts the agent with `ssjack run`.
+- A program built with the mcp-jack SDKs.
 
 A client that made its own key is listed by its public half instead:
 `netivri mcp-jack import laptop --public laptop.public.json` (or
@@ -45,6 +59,7 @@ combination of standard algorithms of mcp-jack has had no independent review.
   `off`, the default of the SDK clients, is refused). Sizes, times and key ids
   stay visible; a session is opened with a signed request that carries no secret.
 - `mcp-jack.bind` is `127.0.0.1` unless set.
+- Every answer is one line: `jack bridge` refuses an answer with a line break.
 - Before a signature is checked, requests are limited in number and size, a
   network address shares them between source addresses, and a `Host` or
   `Origin` that a web page could use (DNS rebinding) is refused.

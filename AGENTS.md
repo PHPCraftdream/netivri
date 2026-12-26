@@ -67,6 +67,11 @@ To verify a change, push it and read the CI result.
   user's own state directory; `status` and `doctor` print `home`.
 - Do not bind the proxy to anything other than `127.0.0.1` unless the user
   asked for it.
+- To let an agent control a running netivri (status, log, settings, restart),
+  set up mcp-jack: `netivri help mcp-jack` is the whole guide, server, key and
+  client. It is not a plain MCP server. Turn it on only when the user asked for
+  it, with the lowest `mcp-jack.access` that does the job, and never print the
+  credential file.
 
 ## Developing netivri
 
