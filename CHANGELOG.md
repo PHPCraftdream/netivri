@@ -8,7 +8,7 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
-## [0.1.2] - 2026-12-25
+## [0.1.2] - 2026-12-26
 
 ### Added
 
@@ -25,6 +25,13 @@ versions; every such change is listed here.
 - The header of a file written by 0.1.1 or earlier ("rewritten on change,
   comments are not preserved") is replaced by `## Managed by netivri.` on
   the first change that edits the file.
+
+### Security
+
+- Updated `github.com/klauspost/compress` to 1.20.2 (GHSA-fpmh-frq8-7rj8, a
+  panic in zstd decoding) and `github.com/insomniacslk/dhcp` to `c76316d4aa82`
+  (GHSA-jp3c-6v3g-mpxv, denial of service by a malformed IPv4 packet). Both are
+  dependencies of the embedded Mihomo.
 
 ### Fixed
 
