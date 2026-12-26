@@ -11,16 +11,19 @@ import (
 
 	"github.com/PHPCraftdream/netivri/internal/angel"
 	"github.com/PHPCraftdream/netivri/internal/cli"
+	"github.com/PHPCraftdream/netivri/internal/mcpjackauth"
 	"github.com/PHPCraftdream/netivri/internal/tui"
 )
 
 // The Service screen: the angel (state, start, stop, restart), the checks of
-// `netivri doctor` and the live activity of the accounts, i.e. what the
-// service commands (up, down, status, doctor) do, through the same operations.
+// `netivri doctor`, the live activity of the accounts and the mcp-jack server
+// with its users (tui_service_mcp.go), i.e. what the commands up, down, status,
+// doctor and mcp do, through the same operations.
 
 type serviceStatusMsg struct {
-	status angel.Status
-	err    error
+	status  angel.Status
+	err     error
+	mcpJack mcpJackView
 }
 type serviceChecksMsg struct{ checks []doctorCheck }
 type serviceActionMsg struct {
@@ -48,6 +51,14 @@ type serviceScreen struct {
 	mode     string
 	dialog   tui.Modal
 	confirm  *tui.Confirm
+	prompt   *tui.Prompt
+	flow     mcpJackFlow
+	mcpJack  mcpJackView
+
+	mcpJackRead   func(string, angel.Status, bool) mcpJackView
+	mcpJackAdd    func(home, name, file, url string) (McpJackUserResult, error)
+	mcpJackImport func(home, name, file, publicKey, url string) (McpJackUserResult, error)
+	mcpJackRemove func(home, name string) (mcpjackauth.User, error)
 
 	probe  func(string) (angel.Status, error)
 	start  func(string) error
@@ -66,7 +77,8 @@ func newServiceScreen(home string, env tui.Env) tui.Screen {
 		theme = tui.NewTheme()
 	}
 	s := &serviceScreen{home: home, env: env, theme: theme, list: l, selected: "angel",
-		probe: ServiceProbe, start: ServiceStart, stop: ServiceStop, doctor: ServiceChecks}
+		probe: ServiceProbe, start: ServiceStart, stop: ServiceStop, doctor: ServiceChecks,
+		mcpJackRead: readMCPJackView, mcpJackAdd: McpJackUserAdd, mcpJackImport: McpJackUserImport, mcpJackRemove: McpJackUserRemove}
 	s.workspace = tui.NewWorkspace(l, s.buildCard("angel"))
 	s.workspace.SetTheme(theme)
 	s.syncRows()
@@ -110,7 +122,10 @@ func (s *serviceScreen) Bindings() tui.ActionHints {
 		key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "start")),
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "stop")),
 		key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "restart")),
-		key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "run checks")))
+		key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "run checks")),
+		key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "mcp-jack: add a user")),
+		key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "mcp-jack: import a key")),
+		key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "mcp-jack: remove a user")))
 }
 func (s *serviceScreen) KeyHints() string {
 	if s.dialog != nil {
@@ -129,7 +144,7 @@ func (s *serviceScreen) bg(label string, w func() tea.Msg) tea.Cmd {
 func (s *serviceScreen) probeCmd() tea.Cmd {
 	return s.bg("Reading the service state", func() tea.Msg {
 		st, err := s.probe(s.home)
-		return serviceStatusMsg{status: st, err: err}
+		return serviceStatusMsg{status: st, err: err, mcpJack: s.mcpJackRead(s.home, st, err == nil)}
 	})
 }
 func (s *serviceScreen) tickCmd() tea.Cmd {
@@ -183,13 +198,16 @@ func (s *serviceScreen) Update(m tea.Msg) (tui.Screen, tea.Cmd) {
 		if s.confirm != nil {
 			s.confirm.SetTheme(x.Theme)
 		}
+		if s.prompt != nil {
+			s.prompt.SetTheme(x.Theme)
+		}
 		return s, nil
 	case tui.BackgroundMsg:
 		return s.Update(x.Value)
 	case serviceTick:
 		return s, tea.Batch(s.probeCmd(), s.tickCmd())
 	case serviceStatusMsg:
-		s.status, s.running, s.probed = x.status, x.err == nil, true
+		s.status, s.running, s.probed, s.mcpJack = x.status, x.err == nil, true, x.mcpJack
 		if x.err != nil {
 			s.status = angel.Status{}
 		}
@@ -209,34 +227,28 @@ func (s *serviceScreen) Update(m tea.Msg) (tui.Screen, tea.Cmd) {
 			cmds = append(cmds, s.toast(map[string]string{"start": "Angel started", "stop": "Angel stopped", "restart": "Angel restarted"}[x.kind]))
 		}
 		return s, tea.Batch(cmds...)
-	case tui.ConfirmResultMsg:
-		mode := s.mode
-		s.dialog, s.confirm, s.mode = nil, nil, ""
-		if !x.Confirmed || x.Canceled {
+	case serviceMCPJackDoneMsg:
+		s.busy = ""
+		text := x.text
+		if x.err != nil {
+			text = serviceErrorText(x.err)
+		}
+		return s, tea.Batch(s.probeCmd(), s.toast(text))
+	case tui.PromptResultMsg:
+		if s.prompt == nil {
 			return s, nil
 		}
-		switch mode {
-		case "confirm-stop":
-			return s, s.runStop(false)
-		case "confirm-restart":
-			return s, s.runStop(true)
-		}
-		return s, nil
+		return s, s.mcpJackAnswer(x)
+	case tui.ConfirmResultMsg:
+		return s, s.confirmed(x)
 	}
 	if s.dialog != nil {
 		_, c := s.dialog.Update(m)
 		return s, c
 	}
 	if k, ok := m.(tea.KeyPressMsg); ok {
-		switch k.String() {
-		case "s":
-			return s, s.requestStart()
-		case "x":
-			return s, s.requestStop(false)
-		case "t":
-			return s, s.requestStop(true)
-		case "c":
-			return s, s.runChecks()
+		if cmd, handled := s.hotkey(k.String()); handled {
+			return s, cmd
 		}
 	}
 	activated := s.workspace.Update(m)
@@ -250,6 +262,54 @@ func (s *serviceScreen) Update(m tea.Msg) (tui.Screen, tea.Cmd) {
 		return s.activateCard()
 	}
 	return s, nil
+}
+
+// confirmed runs what the closed confirmation asked about.
+func (s *serviceScreen) confirmed(x tui.ConfirmResultMsg) tea.Cmd {
+	mode, name := s.mode, s.flow.name
+	s.dialog, s.confirm, s.mode, s.flow = nil, nil, "", mcpJackFlow{}
+	if !x.Confirmed || x.Canceled {
+		return nil
+	}
+	switch mode {
+	case "confirm-stop":
+		return s.runStop(false)
+	case "confirm-restart":
+		return s.runStop(true)
+	case "confirm-mcp-jack-remove":
+		return s.mcpJackRunFlow("Removing the user", func() (string, error) {
+			_, err := s.mcpJackRemove(s.home, name)
+			return "Removed " + name, err
+		})
+	}
+	return nil
+}
+
+// hotkey runs the action of a key; the keys of the mcp-jack server work on its
+// entry only.
+func (s *serviceScreen) hotkey(k string) (tea.Cmd, bool) {
+	switch k {
+	case "s":
+		return s.requestStart(), true
+	case "x":
+		return s.requestStop(false), true
+	case "t":
+		return s.requestStop(true), true
+	case "c":
+		return s.runChecks(), true
+	}
+	if s.selected != "mcp-jack" {
+		return nil, false
+	}
+	switch k {
+	case "u":
+		return s.mcpJackStartAdd(), true
+	case "i":
+		return s.mcpJackStartImport(), true
+	case "d":
+		return s.mcpJackStartRemove(), true
+	}
+	return nil, false
 }
 
 func (s *serviceScreen) activateCard() (tui.Screen, tea.Cmd) {
@@ -266,6 +326,12 @@ func (s *serviceScreen) activateCard() (tui.Screen, tea.Cmd) {
 		return s, s.requestStop(true)
 	case "checks":
 		return s, s.runChecks()
+	case "mcp-jack-add":
+		return s, s.mcpJackStartAdd()
+	case "mcp-jack-import":
+		return s, s.mcpJackStartImport()
+	case "mcp-jack-remove":
+		return s, s.mcpJackStartRemove()
 	}
 	return s, nil
 }
@@ -397,6 +463,7 @@ func (s *serviceScreen) syncRows() {
 		{Cells: []string{"Angel", angelState}, Data: "angel"},
 		{Cells: []string{"Checks", checks}, Data: "checks"},
 		{Cells: []string{"Accounts", accounts}, Data: "accounts"},
+		{Cells: []string{"mcp-jack", s.mcpJackState()}, Data: "mcp-jack"},
 	}
 	s.list.SetRows(rows)
 	s.list.SelectData(s.selected)
@@ -424,6 +491,8 @@ func (s *serviceScreen) buildCard(kind string) *tui.Card {
 		return s.checksCard()
 	case "accounts":
 		return s.accountsCard()
+	case "mcp-jack":
+		return s.mcpJackCard()
 	}
 	return s.angelCard()
 }
@@ -509,7 +578,7 @@ func (s *serviceScreen) accountsCard() *tui.Card {
 func (s *serviceScreen) ParityRefs() []string {
 	var refs []string
 	seen := map[string]bool{}
-	for _, kind := range []string{"angel", "checks", "accounts"} {
+	for _, kind := range []string{"angel", "checks", "accounts", "mcp-jack"} {
 		for _, r := range parityRefs("service", s.list, s.buildCard(kind)) {
 			if !seen[r] {
 				seen[r] = true

@@ -237,6 +237,9 @@ func (s *settingsScreen) promptFor(k ConfigKey) {
 	switch k.Kind {
 	case ConfigKeyPort:
 		lo, hi := 1, 65535
+		if k.Key == "mcp-jack.port" {
+			lo = 0 // off
+		}
 		s.prompt = tui.NewPrompt(tui.NumberPrompt, title, k.Label, k.Hint, settingsRawValue(s.cfg, k.Key))
 		s.prompt.Min, s.prompt.Max = &lo, &hi
 	case ConfigKeyBool:

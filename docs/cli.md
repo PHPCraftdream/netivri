@@ -118,6 +118,12 @@ netivri server remove {NAME} [--json]
 netivri config get [{KEY}]                show the global settings (config.ktav values)
 netivri config set {KEY} {VALUE}          change one global setting
 
+netivri mcp-jack status                   the mcp-jack server
+netivri mcp-jack add {NAME} --out {FILE} [--url {URL}]
+netivri mcp-jack import {NAME} --public {FILE} [--url {URL}]
+netivri mcp-jack list
+netivri mcp-jack rm {NAME}
+
 netivri use {NODE}                        (planned)
 netivri use --country {COUNTRY} [--fastest | --auto]
 netivri use --fastest | --auto            --auto keeps re-selecting by latency
@@ -982,8 +988,10 @@ when the validation fails. The valid keys and their values are listed by
 (`auth.allow_init_remote` true/false), `fetch.proxy` (a `socks5://`,
 `socks5h://`, `http://` or `https://` URL), `fetch.mode` (`reserve`, `proxy` or
 `direct`; `none` or empty restores `reserve`), `fetch.update_interval`
-(`off` or `5m`–`168h`) and `chain.pre_socks5` / `chain.post_socks5` (one
-scalar URL, `none`, or empty to clear; edit `config.ktav` for candidate arrays).
+(`off` or `5m`–`168h`), `chain.pre_socks5` / `chain.post_socks5` (one
+scalar URL, `none`, or empty to clear; edit `config.ktav` for candidate arrays)
+and `mcp-jack.port` (1–65535; `0` or `none` turns the mcp-jack server off),
+`mcp-jack.bind` and `mcp-jack.access` (`read`, `operate` or `configure`).
 The fields accept up to 16 URLs per side; legacy scalar URLs remain accepted and
 singleton lists render as scalars. `none` stands alone to clear inherited
 candidates. Entries are alternatives, not serial hops. A multi-entry global post
@@ -1010,6 +1018,43 @@ seconds and applies it.
 Errors: `USAGE` (exit 2) for an unknown {KEY}, a bad {VALUE} or missing
 arguments, `CONFIG_INVALID` (exit 2) when the resulting configuration
 does not validate (nothing is written then).
+
+### `mcp-jack`
+
+```
+netivri mcp-jack status
+netivri mcp-jack add {NAME} --out {FILE} [--url {URL}]
+netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}]
+netivri mcp-jack list
+netivri mcp-jack rm {NAME}
+```
+
+The users of the mcp-jack server, part of the running angel and off until
+`mcp-jack.port` is set ([design/mcp-jack.md](design/mcp-jack.md)). It is not a
+plain MCP server: a plain MCP client cannot connect, the client has to speak
+mcp-jack, and every connection is encrypted. The users are `mcp-jack.users` of
+`config.ktav` ([config.md](config.md#mcp-jack-server)).
+
+- `mcp-jack status` reports `enabled`, `bind`, `port`, `access`, `url` and
+  `encryption` (always `required`, while the server is on), `angel` (whether one
+  runs), `listen` (where it serves) or `error` (why it does not),
+  `server_public_key`, `server_kid`, `audience` and `users` (their number).
+- `mcp-jack add` makes a key, lists its public half in `mcp-jack.users` and writes
+  a credential file (private key, address, server key) to `--out`, which must
+  not exist. netivri keeps no copy of the private key. `--url` is the address the
+  client will use; without it this machine at `mcp-jack.port`.
+- `mcp-jack import` lists the key of a client that made its own: from its public
+  key file (`--public`) or given as text (`--public-key`, unpadded base64url).
+  Exactly one of the two.
+- `mcp-jack add` and `mcp-jack import` answer with `user` (`name`, `kid`, `public_key`), `url`,
+  `encryption`, `server_public_key`, `server_kid`, `audience` and, for `add`,
+  `credential` (the path of the file; its contents are never printed).
+- `mcp-jack list` answers `users`; `mcp-jack rm` answers `removed`. A running angel counts
+  the change at once.
+
+Errors: `USAGE` (exit 2), `MCP_JACK_USER_INVALID` (2), `MCP_JACK_KEY_INVALID` (2),
+`MCP_JACK_USER_NOT_FOUND` (5), `MCP_JACK_USER_EXISTS` (6), `FILE_EXISTS` (6),
+`CONFIG_INVALID` (2: `config.ktav` cannot be read or changed).
 
 ### `up`
 
@@ -1206,7 +1251,9 @@ addresses may connect; `*` when unrestricted), `accounts` (see `account`; each
 record has `{"login", "provider", "exit_country", "exit", "allowed_clients", "chain"}`,
 sorted by login; `chain` is `{"pre_socks5", "pre_socks5_source",
 "pre_socks5_auth", "post_socks5", "post_socks5_source", "post_socks5_auth"}` (a `_source` is `account`, `provider`, `global`, `none` or `direct`; `varies` means providers resolve differently). Pre/post values are redacted arrays of `scheme://host:port`; `auth` says whether any URL had credentials), `active_accounts`, `activity`, the summary form of `warm`, `refresh`
-and `reload`. The full view (`--full`) adds, next to everything above: the full
+and `reload`. While the mcp-jack server is on (`mcp-jack.port`, see `mcp-jack`),
+`mcp-jack` is
+`{"listen", "access", "error"}`: where it serves, or why it does not. The full view (`--full`) adds, next to everything above: the full
 `warm` (the pool counters and `nodes[]`), `stats` and `affinity`. `servers` is
 an optional array in both short and full views: omitted when no server is
 running. Each item has `name`, `protocol`, `listen`, `accounts` (account login
@@ -1724,6 +1771,11 @@ Raw proxy mappings (credentials) are never printed.
 | `ANGEL_OUTDATED` | 1 | `status`: the angel runs another netivri version and its status answer does not decode in this one; the message names its pid and version. Restart it with `netivri restart`. `down` and `restart` stop such an angel and `up` reports it as already running |
 | `PORT_IN_USE` | 6 | Listen port is taken |
 | `SERVER_PORT_AMBIGUOUS` | 6 | A shared TCP port cannot be classified: TLS match keys overlap, or a member that is not the default has no explicit SNI that its link sends (an IP literal is never sent as SNI). Set or change `sni`, or mark one member as the default; a default does not resolve overlapping keys. |
+| `MCP_JACK_USER_INVALID` | 2 | `mcp-jack add` / `mcp-jack import`: not a valid user name |
+| `MCP_JACK_KEY_INVALID` | 2 | `mcp-jack import`: the file cannot be read, or the file or `--public-key` is not the public key of a user |
+| `MCP_JACK_USER_NOT_FOUND` | 5 | `mcp-jack rm`: no user with this name |
+| `MCP_JACK_USER_EXISTS` | 6 | `mcp-jack add` / `mcp-jack import`: the name or the key is already registered |
+| `FILE_EXISTS` | 6 | `mcp-jack add`: the credential file already exists; nothing is overwritten |
 | `DOCTOR_FAILED` | 7 | `doctor`: at least one check failed (the document is still printed on stdout) |
 | `INTERNAL` | 1 | Bug; details in `netivri logs` |
 

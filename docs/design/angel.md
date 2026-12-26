@@ -51,6 +51,9 @@ replacement avoids partial writes, but a narrow race can still remove a
 successor's replacement between checking and deleting. Matching pid/token
 protects normal stale cleanup and shutdown from deleting a successor.
 
+With the mcp-jack server on (`mcp-jack.port`, docs/design/mcp-jack.md) the status has
+`mcp-jack` (`listen`, `access`, `error`).
+
 Status JSON may include additive `accounts`, an omitted-when-empty array of
 `{"login":"alice","provider":"main","exit_country":"DE"}` records. It contains neither
 password hashes nor other credentials; live status sorts records by login.

@@ -82,7 +82,10 @@ type desiredState struct {
 // Either happens only when something the core is built from really changed.
 type liveAngel struct {
 	opts upOptions
-	logf func(format string, args ...any) // INFO
+	// onConfig is told of every configuration that loaded; the mcp-jack server
+	// follows it.
+	onConfig func(*config.Config)
+	logf     func(format string, args ...any) // INFO
 	// warnf and errorf write the WARN and ERROR lines; they default to logf.
 	warnf  func(format string, args ...any)
 	errorf func(format string, args ...any)
@@ -641,6 +644,9 @@ func (l *liveAngel) reload(ctx context.Context) reloadOutcome {
 	if err != nil {
 		l.noteReloadError("configuration not applied", err)
 		return reloadHandled
+	}
+	if l.onConfig != nil {
+		l.onConfig(d.cfg)
 	}
 	l.mu.Lock()
 	if d.port == 0 {

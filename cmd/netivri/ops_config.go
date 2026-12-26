@@ -25,8 +25,8 @@ const (
 // ConfigKey describes one editable settings key of config.ktav.
 type ConfigKey struct {
 	Key        string // "listen.bind" — exact CLI key name
-	Group      string // "listen" | "auth" | "fetch" | "chain"
-	GroupLabel string // "Listen" | "Auth" | "Fetch" | "Chain"
+	Group      string // "listen" | "auth" | "fetch" | "chain" | "mcp-jack"
+	GroupLabel string // "Listen" | "Auth" | "Fetch" | "Chain" | "mcp-jack"
 	Label      string // short label shown by the Settings screen
 	Hint       string // one ASCII line describing the value
 	Kind       ConfigKeyKind
@@ -67,6 +67,12 @@ var configKeys = []ConfigKey{
 		Hint: "pre-hop proxy URL (socks5/http/https); none clears", Kind: ConfigKeyProxy},
 	{Key: "chain.post_socks5", Group: "chain", GroupLabel: "Chain", Label: "Post-hop",
 		Hint: "post-hop proxy URL (socks5/http/https); none clears", Kind: ConfigKeyProxy, Restarts: true},
+	{Key: "mcp-jack.port", Group: "mcp-jack", GroupLabel: "mcp-jack", Label: "Port",
+		Hint: "port of the mcp-jack server; 0 or none turns it off", Kind: ConfigKeyPort},
+	{Key: "mcp-jack.bind", Group: "mcp-jack", GroupLabel: "mcp-jack", Label: "Bind",
+		Hint: "IP address or localhost of the mcp-jack server; empty is 127.0.0.1", Kind: ConfigKeyText},
+	{Key: "mcp-jack.access", Group: "mcp-jack", GroupLabel: "mcp-jack", Label: "Access",
+		Hint: "what its users may do: read (default), operate or configure", Kind: ConfigKeyText},
 }
 
 // ConfigKeys returns the settings keys in canonical order.
@@ -141,6 +147,12 @@ func ConfigDisplayValue(cfg *config.Config, key string) any {
 		return configHopValue{Value: redactChains(cfg.Chain.PreSOCKS5), Auth: chainsHaveAuth(cfg.Chain.PreSOCKS5)}
 	case "chain.post_socks5":
 		return configHopValue{Value: redactChains(cfg.Chain.PostSOCKS5), Auth: chainsHaveAuth(cfg.Chain.PostSOCKS5)}
+	case "mcp-jack.port":
+		return cfg.MCPJackSettings().Port
+	case "mcp-jack.bind":
+		return cfg.MCPJackSettings().EffectiveBind()
+	case "mcp-jack.access":
+		return cfg.MCPJackSettings().EffectiveAccess()
 	}
 	return nil
 }
@@ -156,7 +168,7 @@ func ConfigRawValue(cfg *config.Config, key string) (string, bool) {
 	}
 	switch k.Kind {
 	case ConfigKeyPort:
-		return strconv.Itoa(cfg.Listen.Port), true
+		return strconv.Itoa(configPort(cfg, key)), true
 	case ConfigKeyBool:
 		if cfg.Auth.AllowInitRemote {
 			return "true", true
@@ -177,6 +189,10 @@ func ConfigRawValue(cfg *config.Config, key string) (string, bool) {
 		return cfg.Fetch.Mode, true
 	case "fetch.update_interval":
 		return cfg.Fetch.UpdateInterval, true
+	case "mcp-jack.bind":
+		return cfg.MCPJackSettings().Bind, true
+	case "mcp-jack.access":
+		return cfg.MCPJackSettings().Access, true
 	}
 	return "", false
 }
@@ -188,7 +204,7 @@ type ConfigGetResult struct {
 }
 
 // ConfigGet reads the configuration and returns its display values.
-// An empty key returns all four groups; a valid key returns only that
+// An empty key returns all groups; a valid key returns only that
 // key's group. Display values never contain secrets.
 func ConfigGet(home, key string) (ConfigGetResult, error) {
 	filter := ""
@@ -244,12 +260,21 @@ func singletonHop(value string) config.HopList {
 	return config.HopList{value}
 }
 
+// configPort is the stored number of a port key.
+func configPort(cfg *config.Config, key string) int {
+	if key == "mcp-jack.port" {
+		return cfg.MCPJackSettings().Port
+	}
+	return cfg.Listen.Port
+}
+
 // configClearableKey reports whether "none" or an empty value clears
 // the key.
 func configClearableKey(key string) bool {
 	switch key {
 	case "auth.login", "auth.password", "fetch.proxy", "fetch.mode",
-		"fetch.update_interval", "chain.pre_socks5", "chain.post_socks5":
+		"fetch.update_interval", "chain.pre_socks5", "chain.post_socks5",
+		"mcp-jack.bind", "mcp-jack.access":
 		return true
 	}
 	return false
@@ -268,14 +293,17 @@ func parseConfigSetValue(cfg *config.Config, k ConfigKey, key, value string) (co
 	switch k.Kind {
 	case ConfigKeyPort:
 		p, perr := strconv.Atoi(value)
+		if key == "mcp-jack.port" && (value == "" || strings.EqualFold(value, "none")) {
+			p, perr = 0, nil
+		}
 		if perr != nil {
 			return configSetValue{}, &cli.Error{
 				Code:    "USAGE",
-				Message: "config set: listen.port must be a whole number between 1 and 65535",
+				Message: "config set: " + key + " must be a whole number between 1 and 65535",
 				Exit:    cli.ExitUsage,
 			}
 		}
-		return configSetValue{port: p, changed: cfg.Listen.Port != p}, nil
+		return configSetValue{port: p, changed: configPort(cfg, key) != p}, nil
 	case ConfigKeyBool:
 		b, berr := parseConfigBool(value)
 		if !berr {
@@ -342,6 +370,10 @@ func textSetValue(cfg *config.Config, key, value string) (string, bool) {
 		changed = !slices.Equal(cfg.Chain.PreSOCKS5, singletonHop(text))
 	case "chain.post_socks5":
 		changed = !slices.Equal(cfg.Chain.PostSOCKS5, singletonHop(text))
+	case "mcp-jack.bind":
+		changed = cfg.MCPJackSettings().Bind != text
+	case "mcp-jack.access":
+		changed = cfg.MCPJackSettings().Access != text
 	}
 	return text, changed
 }
@@ -371,6 +403,18 @@ func applyConfigSetValue(cand *config.Config, key string, v configSetValue) {
 		cand.Chain.PreSOCKS5 = singletonHop(v.text)
 	case "chain.post_socks5":
 		cand.Chain.PostSOCKS5 = singletonHop(v.text)
+	case "mcp-jack.port", "mcp-jack.bind", "mcp-jack.access":
+		// A new section value: cand shares the old one with the loaded config.
+		m := cand.MCPJackSettings()
+		switch key {
+		case "mcp-jack.port":
+			m.Port = v.port
+		case "mcp-jack.bind":
+			m.Bind = v.text
+		default:
+			m.Access = v.text
+		}
+		cand.SetMCPJackSettings(m)
 	}
 }
 

@@ -29,7 +29,7 @@ func Marshal(cfg *Config) (string, error) {
 			// No chain proxies: render exactly as before the chain existed, so a
 			// rewrite adds no empty chain table to an existing file.
 			body, err = ktavDumps(&configWithoutChain{
-				Listen: render.Listen, Auth: render.Auth, Fetch: render.Fetch,
+				Listen: render.Listen, Auth: render.Auth, Fetch: render.Fetch, MCPJack: render.MCPJack,
 				Subscriptions: render.Subscriptions, Accounts: render.Accounts, Selection: render.Selection,
 			})
 		} else {
@@ -39,12 +39,12 @@ func Marshal(cfg *Config) (string, error) {
 		wire := renderServers(&render)
 		if chainEmpty(render.Chain) {
 			body, err = ktavDumps(&configServersWithoutChain{
-				Listen: render.Listen, Auth: render.Auth, Fetch: render.Fetch,
+				Listen: render.Listen, Auth: render.Auth, Fetch: render.Fetch, MCPJack: render.MCPJack,
 				Subscriptions: render.Subscriptions, Accounts: render.Accounts, Servers: wire, Selection: render.Selection,
 			})
 		} else {
 			body, err = ktavDumps(&configServersWithChain{
-				Listen: render.Listen, Auth: render.Auth, Fetch: render.Fetch, Chain: render.Chain,
+				Listen: render.Listen, Auth: render.Auth, Fetch: render.Fetch, Chain: render.Chain, MCPJack: render.MCPJack,
 				Subscriptions: render.Subscriptions, Accounts: render.Accounts, Servers: wire, Selection: render.Selection,
 			})
 		}
@@ -73,6 +73,7 @@ type configWithoutChain struct {
 	Listen        Listen         `json:"listen"`
 	Auth          Auth           `json:"auth"`
 	Fetch         Fetch          `json:"fetch"`
+	MCPJack       *MCPJack       `json:"mcp-jack,omitempty"`
 	Subscriptions []Subscription `json:"subscriptions,omitempty"`
 	Accounts      []Account      `json:"accounts,omitempty"`
 	Selection     Selection      `json:"selection"`
@@ -81,6 +82,7 @@ type configServersWithoutChain struct {
 	Listen        Listen           `json:"listen"`
 	Auth          Auth             `json:"auth"`
 	Fetch         Fetch            `json:"fetch"`
+	MCPJack       *MCPJack         `json:"mcp-jack,omitempty"`
 	Subscriptions []Subscription   `json:"subscriptions,omitempty"`
 	Accounts      []Account        `json:"accounts,omitempty"`
 	Servers       []map[string]any `json:"servers,omitempty"`
@@ -91,6 +93,7 @@ type configServersWithChain struct {
 	Auth          Auth             `json:"auth"`
 	Fetch         Fetch            `json:"fetch"`
 	Chain         Chain            `json:"chain"`
+	MCPJack       *MCPJack         `json:"mcp-jack,omitempty"`
 	Subscriptions []Subscription   `json:"subscriptions,omitempty"`
 	Accounts      []Account        `json:"accounts,omitempty"`
 	Servers       []map[string]any `json:"servers,omitempty"`
@@ -151,6 +154,10 @@ func configEqual(a, b *Config) bool {
 		return a == b
 	}
 	x, y := *a, *b
+	// An empty mcp-jack section and none are one state.
+	ma, mb := x.MCPJackSettings(), y.MCPJackSettings()
+	x.SetMCPJackSettings(ma)
+	y.SetMCPJackSettings(mb)
 	x.Accounts = append([]Account(nil), a.Accounts...)
 	y.Accounts = append([]Account(nil), b.Accounts...)
 	x.Subscriptions = append([]Subscription(nil), a.Subscriptions...)

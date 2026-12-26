@@ -22,3 +22,19 @@ func startChild(ctx context.Context, exe string, args []string, stdout, stderr *
 	}
 	return cmd, nil
 }
+
+// StartDetached starts exe with args in a process of its own that outlives this
+// one; what it prints as an error goes to the angel log of home. The angel uses
+// it to have itself restarted.
+func StartDetached(home, exe string, args []string) error {
+	log, err := os.OpenFile(LogPath(home), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = log.Close() }()
+	cmd, err := startChild(context.Background(), exe, args, nil, log)
+	if err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}

@@ -55,8 +55,11 @@ func TestConfigGetDefaultDisplayValuesOnEmptyHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigGet: %v", err)
 	}
-	if len(res.Groups) != 4 {
-		t.Fatalf("groups = %d, want 4", len(res.Groups))
+	if len(res.Groups) != 5 {
+		t.Fatalf("groups = %d, want 5", len(res.Groups))
+	}
+	if m := res.Groups["mcp-jack"]; m["port"] != 0 || m["bind"] != "127.0.0.1" || m["access"] != "read" {
+		t.Errorf("mcp-jack = %v", m)
 	}
 	listen := res.Groups["listen"]
 	if listen["bind"] != "127.0.0.1" {
@@ -173,8 +176,8 @@ func TestConfigGetRedactsSecrets(t *testing.T) {
 
 func TestConfigKeyMetadata(t *testing.T) {
 	keys := ConfigKeys()
-	if len(keys) != 11 {
-		t.Fatalf("len(ConfigKeys) = %d, want 11", len(keys))
+	if len(keys) != 14 {
+		t.Fatalf("len(ConfigKeys) = %d, want 14", len(keys))
 	}
 	want := []struct {
 		key      string
@@ -192,6 +195,9 @@ func TestConfigKeyMetadata(t *testing.T) {
 		{"fetch.update_interval", ConfigKeyText, false},
 		{"chain.pre_socks5", ConfigKeyProxy, false},
 		{"chain.post_socks5", ConfigKeyProxy, true},
+		{"mcp-jack.port", ConfigKeyPort, false},
+		{"mcp-jack.bind", ConfigKeyText, false},
+		{"mcp-jack.access", ConfigKeyText, false},
 	}
 	for i, w := range want {
 		k := keys[i]
@@ -223,6 +229,55 @@ func TestConfigKeyMetadata(t *testing.T) {
 	}
 	if v, ok := ConfigRawValue(cfg, "auth.allow_init_remote"); !ok || v != "false" {
 		t.Errorf("bool raw = (%q, %v), want (false, true)", v, ok)
+	}
+}
+
+func TestConfigMCPJackRawValues(t *testing.T) {
+	cfg := config.Default()
+	cfg.SetMCPJackSettings(config.MCPJack{Port: 7895, Bind: "::1", Access: config.MCPJackOperate})
+	for key, want := range map[string]string{"mcp-jack.port": "7895", "mcp-jack.bind": "::1", "mcp-jack.access": "operate"} {
+		if got, ok := ConfigRawValue(cfg, key); !ok || got != want {
+			t.Errorf("%s = %q %v, want %q", key, got, ok, want)
+		}
+	}
+	for key, want := range map[string]any{"mcp-jack.port": 7895, "mcp-jack.bind": "::1", "mcp-jack.access": "operate"} {
+		if got := ConfigDisplayValue(cfg, key); got != want {
+			t.Errorf("%s shows %v, want %v", key, got, want)
+		}
+	}
+}
+
+func TestConfigSetMCPJackKeys(t *testing.T) {
+	home := t.TempDir()
+	for _, step := range [][2]string{{"mcp-jack.port", "7895"}, {"mcp-jack.bind", "0.0.0.0"}, {"mcp-jack.access", "configure"}} {
+		res, err := ConfigSet(home, step[0], step[1])
+		if err != nil || !res.Changed || res.RestartNeeded {
+			t.Fatalf("set %s: %+v %v", step[0], res, err)
+		}
+	}
+	cfg, err := loadConfig(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.MCPJackSettings(); !reflect.DeepEqual(got, config.MCPJack{Port: 7895, Bind: "0.0.0.0", Access: "configure"}) {
+		t.Fatalf("settings = %+v", got)
+	}
+	for key, bad := range map[string]string{"mcp-jack.port": "seven", "mcp-jack.bind": "example.org", "mcp-jack.access": "admin"} {
+		if _, err := ConfigSet(home, key, bad); err == nil {
+			t.Errorf("%s accepted %q", key, bad)
+		}
+	}
+	for _, step := range [][2]string{{"mcp-jack.port", "none"}, {"mcp-jack.bind", "none"}, {"mcp-jack.access", ""}} {
+		if _, err := ConfigSet(home, step[0], step[1]); err != nil {
+			t.Fatalf("clear %s: %v", step[0], err)
+		}
+	}
+	cfg, err = loadConfig(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MCPJack != nil {
+		t.Fatalf("section left: %+v", cfg.MCPJack)
 	}
 }
 

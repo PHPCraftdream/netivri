@@ -555,7 +555,7 @@ type e2eTrustTunnelSubMux struct {
 func (m *e2eTrustTunnelSubMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	_, _ = io.WriteString(w, m.body[strings.TrimPrefix(r.URL.Path, "/")])
+	_, _ = io.WriteString(w, m.body[strings.TrimPrefix(r.URL.Path, "/")]) //nolint:gosec // G705: a test server answering with its own fixtures
 }
 
 func (m *e2eTrustTunnelSubMux) set(user, body string) {

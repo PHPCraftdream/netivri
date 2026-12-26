@@ -18,6 +18,7 @@ const (
 	groupServer  = "Servers"
 	groupDiag    = "Statistics and diagnostics"
 	groupConfig  = "Configuration"
+	groupRemote  = "Remote control"
 	// groupConcepts holds the concept topics: not commands, but things an
 	// operator with only the binary needs to learn from help alone.
 	groupConcepts = "Concepts"
@@ -25,7 +26,7 @@ const (
 )
 
 // helpGroups is the order of the command list in the overview.
-var helpGroups = []string{groupService, groupSubs, groupAccount, groupServer, groupDiag, groupConfig, groupConcepts, groupOther}
+var helpGroups = []string{groupService, groupSubs, groupAccount, groupServer, groupDiag, groupConfig, groupRemote, groupConcepts, groupOther}
 
 const helpSummary = "local proxy service for provider subscriptions"
 
@@ -1131,11 +1132,101 @@ var helpTopics = []helpTopic{
 	},
 
 	{
+		Name:        "mcp-jack",
+		Summary:     "Remote control of the proxy through mcp-jack",
+		Usage:       []string{"netivri mcp-jack {status|add|import|list|rm} [arguments]"},
+		Description: "The angel can serve an mcp-jack server with which an agent, a script or another computer sees the status and the open connections, reads and searches the log and, if allowed, closes connections, restarts or stops the proxy and changes accounts, subscriptions, servers and settings. It is not a plain MCP server: a plain MCP client cannot connect to it, the client has to speak mcp-jack (ssjack, for example). Every connection is encrypted. These commands manage who may call it: the users of mcp-jack.users in config.ktav.",
+		Examples:    []helpExample{{"Is it on, and where", "netivri mcp-jack status"}},
+		SeeAlso:     []string{"config set"},
+	},
+	{
+		Name:    "mcp-jack status",
+		Group:   groupRemote,
+		Summary: "Show the mcp-jack server, its key and its users",
+		Usage:   []string{"netivri mcp-jack status"},
+		Description: "The server is part of the running angel and is off until mcp-jack.port is set. Every request must be signed by a registered key and end-to-end encrypted, on this machine too, and every answer is signed by the server (mcp-jack, https://github.com/PHPCraftdream/mcp-jack); there is no other entrance, and a plain MCP client cannot connect. " +
+			"mcp-jack.bind is 127.0.0.1 unless set. mcp-jack.access says what its users may do: read (default), operate (also refresh subscriptions, measure and probe nodes, close connections and restart the proxy) or configure (also change accounts, subscriptions, servers and settings and stop the proxy). " +
+			"Passwords, subscription URLs and client links are never sent to a caller. The mcp-jack.* settings cannot be changed through the server itself. A change of these settings applies within a few seconds, without restarting the proxy.",
+		Examples: []helpExample{
+			{"Turn the server on", "netivri config set mcp-jack.port 7895"},
+			{"Let its users change the settings", "netivri config set mcp-jack.access configure"},
+			{"See the address and the key to pin", "netivri mcp-jack status --json"},
+			{"Turn it off", "netivri config set mcp-jack.port none"},
+		},
+		SeeAlso: []string{"mcp-jack add", "config set", "logs"},
+	},
+	{
+		Name:    "mcp-jack add",
+		Group:   groupRemote,
+		Summary: "Make a key for a new user of the mcp-jack server",
+		Usage:   []string{"netivri mcp-jack add {NAME} --out {FILE} [--url {URL}]"},
+		Description: "Creates a key for {NAME}, lists its public half in mcp-jack.users of config.ktav and writes one credential file with the private key, the address and the public key of the server. netivri keeps no copy of the private key: hand the file to the client over a private channel, import it there (for example 'ssjack jack import --key-file {FILE} --encryption required') and delete it. The file must not exist. " +
+			"The running angel accepts the user at once.",
+		Flags: []helpFlag{
+			{"--out {FILE}", "File for the credential; required."},
+			{"--url {URL}", "Address the client connects to. Default: this machine at mcp-jack.port. For another machine: http://{ADDRESS}:{PORT}/mcp-jack."},
+		},
+		Examples: []helpExample{
+			{"A key for an agent on this machine", "netivri mcp-jack add agent --out agent.credential"},
+			{"A key for another machine", "netivri mcp-jack add laptop --out laptop.credential --url http://192.0.2.10:7895/mcp-jack"},
+		},
+		Errors: []helpError{
+			herr("USAGE", cli.ExitUsage, "missing --out, a bad --url, or the server is off and there is no --url"),
+			herr("MCP_JACK_USER_INVALID", cli.ExitUsage, "not a valid user name"),
+			herr("MCP_JACK_USER_EXISTS", cli.ExitConflict, "the name is taken"),
+			herr("FILE_EXISTS", cli.ExitConflict, "the credential file already exists"),
+			herr("CONFIG_INVALID", cli.ExitUsage, "config.ktav cannot be read or changed"),
+		},
+		SeeAlso: []string{"mcp-jack import", "mcp-jack rm", "mcp-jack status"},
+	},
+	{
+		Name:        "mcp-jack import",
+		Group:       groupRemote,
+		Summary:     "Register the public key of a client",
+		Usage:       []string{"netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}]"},
+		Description: "Lists in mcp-jack.users of config.ktav a key that the client made itself (for example with 'ssjack jack keygen' or 'jack keygen user'), so the private key never leaves it. The result names the address, the audience and the public key of the server to configure in the client. The same entry can be written into config.ktav by hand.",
+		Flags: []helpFlag{
+			{"--public {FILE}", "Public key file of the client; this or --public-key."},
+			{"--public-key {KEY}", "The public key itself, unpadded base64url; this or --public."},
+			{"--url {URL}", "Address the client connects to. Default: this machine at mcp-jack.port."},
+		},
+		Examples: []helpExample{
+			{"Register a key made on the client", "netivri mcp-jack import laptop --public laptop.public.json"},
+			{"Register a key given as text", "netivri mcp-jack import laptop --public-key 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
+		},
+		Errors: []helpError{
+			herr("USAGE", cli.ExitUsage, "not exactly one of --public and --public-key"),
+			herr("MCP_JACK_KEY_INVALID", cli.ExitUsage, "not a public key of a user"),
+			herr("MCP_JACK_USER_EXISTS", cli.ExitConflict, "the name or the key is already registered"),
+		},
+		SeeAlso: []string{"mcp-jack add", "mcp-jack status"},
+	},
+	{
+		Name:        "mcp-jack list",
+		Group:       groupRemote,
+		Summary:     "List the users of the mcp-jack server",
+		Usage:       []string{"netivri mcp-jack list"},
+		Description: "Prints the name, the key id and the public key of every user of mcp-jack.users.",
+		Examples:    []helpExample{{"Who may call the server", "netivri mcp-jack list --json"}},
+		SeeAlso:     []string{"mcp-jack add", "mcp-jack rm"},
+	},
+	{
+		Name:        "mcp-jack rm",
+		Group:       groupRemote,
+		Summary:     "Remove a user of the mcp-jack server",
+		Usage:       []string{"netivri mcp-jack rm {NAME}"},
+		Description: "Removes {NAME} from mcp-jack.users of config.ktav. The running angel refuses its next request.",
+		Examples:    []helpExample{{"Take the access away", "netivri mcp-jack rm agent"}},
+		Errors:      []helpError{herr("MCP_JACK_USER_NOT_FOUND", cli.ExitNotFound, "no user with this name")},
+		SeeAlso:     []string{"mcp-jack list"},
+	},
+
+	{
 		Name:        "config get",
 		Group:       groupConfig,
 		Summary:     "Show the effective global settings",
 		Usage:       []string{"netivri config get [{KEY}]"},
-		Description: "`config get` displays the effective settings, grouped by listen, auth, fetch and chain. `auth.password` is set/not set, never the hash. `fetch.proxy` is a redacted scalar URL plus auth; chain `value`s are redacted arrays, including `[]` when unset, with an `auth` boolean. The array shape applies to singleton values too. With {KEY}, only its group is shown.",
+		Description: "`config get` displays the effective settings, grouped by listen, auth, fetch, chain and mcp-jack. `auth.password` is set/not set, never the hash. `fetch.proxy` is a redacted scalar URL plus auth; chain `value`s are redacted arrays, including `[]` when unset, with an `auth` boolean. The array shape applies to singleton values too. With {KEY}, only its group is shown.",
 		Examples: []helpExample{
 			{"Every key, as JSON", "netivri config get --json"},
 			{"Only the listen group", "netivri config get listen.port"},
@@ -1236,6 +1327,8 @@ var helpTopics = []helpTopic{
 			"a comma-separated list of logins), optional servers.bind (default 0.0.0.0), servers.public_host (the " +
 			"host of the client links), servers.default and the protocol's own parameters as further keys; their " +
 			"credentials live in server-secrets.ktav next to the file, never in it (netivri help server add). " +
+			"mcp-jack is the server of the angel for remote control, which a plain MCP client cannot use: mcp-jack.port (absent or 0 keeps it off), mcp-jack.bind " +
+			"(default 127.0.0.1) and mcp-jack.access (read by default, operate or configure); see netivri help mcp-jack status. " +
 			"selection.node, selection.country and selection.mode (manual, " +
 			"fastest or auto; " +
 			"default manual) are reserved for a planned node selection: they are validated, but nothing reads " +
@@ -1376,7 +1469,8 @@ var helpTopics = []helpTopic{
 				"counters), warm (alive = nodes whose last probe succeeded, total = the number of nodes, " +
 				"probes = probes sent so far, probe_failures = failed probes), refresh (interval_seconds = 0 " +
 				"when the refresh is off, ok, failed, last_at, last_error) and reload (count = core restarts " +
-				"caused by a changed configuration, last_at, last_error), hop_pools[] (the pool of the default route, " +
+				"caused by a changed configuration, last_at, last_error), mcp-jack (only while the mcp-jack server is on: " +
+				"listen, access, error), hop_pools[] (the pool of the default route, " +
 				"the fields of accounts[].hop_pools, only when a global post list has several hops) and servers[] " +
 				"(only while server listeners run: name, protocol, listen, accounts, connections, " +
 				"dropped_clients). Timestamps are RFC3339 UTC. --full " +

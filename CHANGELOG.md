@@ -12,6 +12,17 @@ versions; every such change is listed here.
 
 ### Added
 
+- **Remote control through mcp-jack.** The angel can serve an mcp-jack server
+  (`mcp-jack.port`, `mcp-jack.bind`, `mcp-jack.access`; off by default).
+  Every request is signed by a registered key and every connection is
+  encrypted. Tools show the status, statistics, live connections and the log
+  with search, and, depending on the access level, close connections, restart
+  or stop the proxy and change accounts, subscriptions, servers and settings.
+  It is not a plain MCP server: the client has to speak mcp-jack. See
+  docs/design/mcp-jack.md.
+- The keys that may call it are listed in `mcp-jack.users` of `config.ktav`;
+  `netivri mcp-jack status|add|import|list|rm` and the mcp-jack entry of the
+  Service screen manage them.
 - Android binaries (`arm64`, `arm`, `amd64`, `386`) in the release, for apps
   that run netivri as a child process. See docs/release.md.
 
