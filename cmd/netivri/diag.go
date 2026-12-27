@@ -172,7 +172,7 @@ func accountDiagNodes(home, login string, maxNodes int) ([]core.DiagNode, error)
 	if a == nil {
 		return nil, accountNotFound()
 	}
-	if a.Provider == "" && a.ExitCountry == "" {
+	if a.Provider == "" && a.ExitCountry == "" && !proxyRoute(*a) {
 		return nil, &cli.Error{
 			Code:    "NO_ROUTE",
 			Message: "account has no route (no provider and no exit country)",

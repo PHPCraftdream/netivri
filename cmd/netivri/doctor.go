@@ -307,6 +307,9 @@ func (d *doctorContext) checkAccount(a *config.Account) doctorCheck {
 	if a.Exit == "direct" {
 		return d.exitDirectAccountCheck(a)
 	}
+	if proxyRoute(*a) {
+		return doctorCheck{name, doctorOK, "through its pre proxies"}
+	}
 	if len(providers) == 0 && len(countries) == 0 {
 		return doctorCheck{name, doctorOK, "direct"}
 	}

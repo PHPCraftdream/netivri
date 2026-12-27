@@ -35,8 +35,8 @@ description: [../config.md](../config.md), "SOCKS5 chain"; commands:
   pools; single-hop routes retain the legacy scalar path. Candidates are not
   serial hops. Other schemes (`socks5h://`) and authentication methods beyond
   user and password are out of scope.
-- A pre without a VPN node: an account without a route (no provider and no
-  exit country) has nothing to reach through a pre, so its pre is ignored.
+- The global pre for an account without a VPN node: it applies only to the
+  account's own pre list, whose proxies then stand for the node.
 - Separate health and statistics per chain: they stay per node (see
   "Limitations").
 
@@ -181,7 +181,7 @@ output of the commands for the credentials they feed in.
 - Health, probes and statistics are per node label. Two accounts that use the
   same node through different proxies share its health: a dead post proxy
   of one account can mark the node down for the other.
-- A pre has no effect for an account without a route.
+- The global pre has no effect for an account without a route.
 - A default node together with a global post of several hops is refused.
 
 ## Tests
