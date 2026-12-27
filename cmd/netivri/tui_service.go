@@ -17,8 +17,8 @@ import (
 
 // The Service screen: the angel (state, start, stop, restart), the checks of
 // `netivri doctor`, the live activity of the accounts and the mcp-jack server
-// with its users (tui_service_mcp.go), i.e. what the commands up, down, status,
-// doctor and mcp do, through the same operations.
+// with its users (tui_service_mcpjack.go), i.e. what the commands up, down,
+// status, doctor and mcp-jack do, through the same operations.
 
 type serviceStatusMsg struct {
 	status  angel.Status
