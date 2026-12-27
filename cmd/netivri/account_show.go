@@ -15,6 +15,10 @@ import (
 	"github.com/PHPCraftdream/netivri/internal/subscription"
 )
 
+// udpPreChainReason is why a pair's nodes were dropped: they dial UDP
+// behind the TCP-only pre proxy chain.
+const udpPreChainReason = "every node dials UDP, which cannot pass the TCP-only pre proxy chain"
+
 // accountShowTier is one (country, provider group) pair of an account's
 // route, in the order the angel tries them. A pair without nodes is shown
 // as skipped, with a reason, and does not consume a tier index.
@@ -80,8 +84,12 @@ func accountShow(home string, cfg *config.Config, rest []string, stdout io.Write
 // accountShowTiers loads the stored snapshots the account's route reads and
 // builds its tiers. Pairs whose provider is not configured or whose snapshot
 // is not stored are skipped with a reason; a snapshot that exists but cannot
-// be read is an error, as elsewhere.
-func accountShowTiers(home string, cfg *config.Config, providers, countries []string) ([]accountShowTier, error) {
+// be read is an error, as elsewhere. Like the route pool, a node that dials
+// the node server over UDP is dropped when its effective pre chain (account,
+// provider or global, including the none that clears inherited candidates)
+// would chain it behind TCP-only hops.
+func accountShowTiers(home string, cfg *config.Config, a config.Account) ([]accountShowTier, error) {
+	providers, countries := routeLists(a)
 	if len(providers) == 0 && len(countries) == 0 {
 		return []accountShowTier{}, nil
 	}
@@ -122,13 +130,28 @@ func accountShowTiers(home string, cfg *config.Config, providers, countries []st
 			snapshots[name] = snap
 		}
 	}
-	return buildShowTiers(known, snapshots, groups, countries), nil
+	hops := hopsOf(cfg.Subscriptions)
+	var demand *routeDemand
+	if !proxyRoute(a) {
+		if d, ok := accountRouteDemand(a, sortedSnapshotNames(snapshots), cfg.Chain.PreSOCKS5, cfg.Chain.PostSOCKS5, hops); ok {
+			demand = &d
+		}
+	}
+	return buildShowTiersChain(known, snapshots, groups, countries, demand, hops), nil
 }
 
 // buildShowTiers mirrors buildAccountRoutePool: the countries in list order,
 // inside a country the provider groups in list order, one tier per pair with
 // nodes; a pair without nodes is skipped and does not consume an index.
 func buildShowTiers(known map[string]bool, snapshots map[string]*subscription.Snapshot, groups [][]string, countries []string) []accountShowTier {
+	return buildShowTiersChain(known, snapshots, groups, countries, nil, providerHops{})
+}
+
+// buildShowTiersChain is buildShowTiers with the route's effective chain: when
+// demand is set, every node that dials UDP and sits behind a pre chain is
+// dropped, like the route pool drops it, and a pair left without nodes is
+// skipped with that reason.
+func buildShowTiersChain(known map[string]bool, snapshots map[string]*subscription.Snapshot, groups [][]string, countries []string, demand *routeDemand, hops providerHops) []accountShowTier {
 	out := []accountShowTier{}
 	if len(countries) == 0 {
 		countries = []string{config.AnyCountry}
@@ -142,8 +165,11 @@ func buildShowTiers(known map[string]bool, snapshots map[string]*subscription.Sn
 		for _, names := range groups {
 			t := accountShowTier{Tier: tier, Country: country, Providers: names, Nodes: []accountShowNode{}}
 			reason := ""
-			type pair struct{ provider, id, country, name string }
+			type pair struct {
+				provider, id, country, name string
+			}
 			var nodes []pair
+			udpBehindPre := false
 			for _, name := range names {
 				if !known[name] {
 					reason = "provider " + name + " is not a configured subscription"
@@ -162,7 +188,11 @@ func buildShowTiers(known map[string]bool, snapshots map[string]*subscription.Sn
 					} else if n.Country != country {
 						continue
 					}
-					nodes = append(nodes, pair{name, n.ID, n.Country, stats.SanitizeName(n.Name)})
+					if demand != nil && udpNodeBehindPre(*demand, hops, routePoolNode{provider: name, raw: n.Raw}) {
+						udpBehindPre = true
+						continue
+					}
+					nodes = append(nodes, pair{provider: name, id: n.ID, country: n.Country, name: stats.SanitizeName(n.Name)})
 				}
 			}
 			sort.Slice(nodes, func(i, j int) bool {
@@ -172,7 +202,9 @@ func buildShowTiers(known map[string]bool, snapshots map[string]*subscription.Sn
 				return nodes[i].provider < nodes[j].provider
 			})
 			if len(nodes) == 0 {
-				if reason == "" {
+				if udpBehindPre {
+					reason = udpPreChainReason
+				} else if reason == "" {
 					reason = "no nodes for this country and provider"
 				}
 				t.Skipped, t.Reason = true, reason

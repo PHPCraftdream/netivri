@@ -15,9 +15,9 @@ import (
 
 func shortNegotiationBudget(t *testing.T) {
 	t.Helper()
-	old := hopNegotiationBudget
-	hopNegotiationBudget = 200 * time.Millisecond
-	t.Cleanup(func() { hopNegotiationBudget = old })
+	old := hopBudgetOverride
+	hopBudgetOverride = 200 * time.Millisecond
+	t.Cleanup(func() { hopBudgetOverride = old })
 }
 
 func TestSilentPreHopFailsWithinBudgetAndPoolMovesOn(t *testing.T) {

@@ -238,7 +238,9 @@ re-trip doubles the backoff to a 600-second cap.
 
 One attempt through a hop has 3 seconds to get as far as sending the target:
 connecting to the hop, TLS setup of an `https://` hop and the SOCKS5 method and
-password exchange. A hop that stays silent fails at once (a connect or TLS
+password exchange. A pre hop gets 15 seconds, because a slow hop plus the node
+it reaches answers well inside it; the budget is clamped to the time the
+connection has left either way. A hop that stays silent fails at once (a connect or TLS
 timeout is a hard failure, a silent SOCKS5 negotiation a soft one) and the
 connection tries another hop with the time it has left. A post hop is also
 retried after it refuses the password before the target was sent; the target
@@ -248,6 +250,27 @@ name must be written in its punycode (`xn--`) form. Once due, a quarantined hop 
 single 25-second lease. A successful probe revives it; a failed probe re-trips
 it with the longer backoff. If every candidate is quarantined, the pool tries
 the quarantined hops anyway: a post pool never bypasses its post proxy.
+
+A route that chains pre hops — an effective pre hop pool or a proxy-only
+route — also gets 25 seconds (instead of Mihomo's 5) for the enclosing TCP
+dial, so a slow chained hop can answer. Nodes behind a chain are probed with
+at least a 20-second probe and confirm timeout and, while they answer, every
+third probe round; idle nodes still wait every fourth round, and failing
+probes keep the usual interval, so connection failover is unchanged.
+
+A route with an effective pre chain skips nodes that dial UDP: hysteria,
+hysteria2, tuic, shadowquic and wireguard always; mieru with
+`transport: UDP`; openvpn with `proto` absent, `udp` or `udp4` (the default
+is UDP); trusttunnel with `quic: true`; masque except `network: h2`; ss with
+the kcptun plugin — a chain hop is TCP-only, so the node could never connect.
+A mixed route keeps its TCP nodes and works; the command fails with
+`NO_NODES_FOR_COUNTRY` only when no usable node remains, and its message says
+the nodes dial UDP; it does not mean a UDP capability is missing. `account
+show` and `doctor` apply the same rule: a pair whose every node dials UDP
+behind the chain is shown skipped with that reason, and `account
+set-country`/`set-provider` validation counts the global pre chain, so an
+account that only the global pre would strand is refused before anything is
+written.
 
 Post-hop bindings use `(login, site)`, where `site` is the registrable domain
 from the Public Suffix List (or the IP literal), and last 24 hours by default.

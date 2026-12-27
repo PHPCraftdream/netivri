@@ -452,6 +452,10 @@ the `alive`/`total`/`probes`/`probe_failures` summary).
 A round probes its nodes concurrently, at most `ProbeConcurrency` at a time
 (default 24). A fallback node without traffic is probed every fourth interval
 and members that are one node share one probe, see docs/design/node-stats.md.
+A member behind a proxy chain (an effective pre hop pool or a proxy standing
+for the node, `WarmOptions.Chain`) is probed every third interval while it
+answers, and its probe and confirm timeouts never go below 20 seconds; a
+failing member keeps the usual interval, so connection failover is immediate.
 A node that failed twice in a row is skipped in the following
 rounds, one more round after each further failure up to three, and is probed
 every round again after one success. `WarmOptions.OnProbe` receives every

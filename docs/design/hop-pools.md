@@ -51,8 +51,11 @@ Post dialing retries another post hop only while nothing can have reached the
 site: a Connect, Handshake or Refusal failure before the target request was
 sent; it never bypasses the post hop.
 
-Each attempt has a 3-second negotiation budget up to the moment the target
-request is sent (connect, TLS, SOCKS5 method and authentication). A silent hop
+Each attempt has a negotiation budget up to the moment the target request is
+sent (connect, TLS, SOCKS5 method and authentication): 15 seconds for a pre
+hop, 3 seconds otherwise (post hops, direct carriers), clamped to the
+connection's remaining deadline. A pre hop is given room because a slow hop
+such as Tor plus the node it reaches answers well inside it. A silent hop
 then fails with a typed stage instead of a context timeout: a connect or TLS
 timeout is a hard Connect failure, a silent SOCKS5 negotiation an ambiguous
 Handshake failure. The rest of the connection's deadline remains for another

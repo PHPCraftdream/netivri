@@ -12,6 +12,41 @@ import (
 // probed at the idle interval, see WarmOptions.Idle.
 const idleAfter = 5 * time.Minute
 
+// chainedMembers reports the probed members of the plans that sit behind a
+// proxy chain (the WarmOptions.Chain set): a member with an effective pre hop
+// pool, or a node that is itself a pre proxy (netivri-proxy-as-node, the
+// proxies-only route of an account). An ordinary socks5/http node and a
+// post-only member are not chained. The base name of a member with a post
+// pool is marked too, so the extra probe of a multi pool keeps the same
+// cadence. The warmer probes chained members less often while they answer,
+// and never while they fail.
+func chainedMembers(plans []routePlan, o Options) map[string]bool {
+	out := make(map[string]bool)
+	for _, plan := range plans {
+		nodes := o.RouteNodes[plan.key]
+		for i, name := range plan.names {
+			if name == "DIRECT" || i >= len(nodes) {
+				continue
+			}
+			// A single pre hop in the pool chains too; base and post share it.
+			if len(o.nodePrePool(plan.key, i)) > 0 || proxyAsNode(nodes[i]) {
+				base := strings.TrimSuffix(name, "-post")
+				out[name] = true
+				out[base] = true
+				out[base+"-post"] = true
+			}
+		}
+	}
+	return out
+}
+
+// proxyAsNode reports whether node is a chain proxy standing for a node, as
+// ProxyMapping marks it.
+func proxyAsNode(node map[string]any) bool {
+	marked, _ := node[proxyAsNodeKey].(bool)
+	return marked
+}
+
 // memberProbeKeys keys every probed member name of the plans by what the probe
 // measures: the node's own settings (but not its name) and the pre and post
 // hop of its route. Members with one key are the same node reached the same

@@ -316,7 +316,7 @@ func (d *doctorContext) checkAccount(a *config.Account) doctorCheck {
 	if d.cfgIssue != "" {
 		return doctorCheck{name, doctorWarn, "not checked: the configuration is invalid"}
 	}
-	tiers, err := accountShowTiers(d.home, d.cfg, providers, countries)
+	tiers, err := accountShowTiers(d.home, d.cfg, *a)
 	if err != nil {
 		return doctorCheck{name, doctorWarn, "route not checked: " + err.Error()}
 	}
@@ -328,6 +328,11 @@ func (d *doctorContext) checkAccount(a *config.Account) doctorCheck {
 		var ne *cli.Error
 		if !errors.As(noNodesError(providers, countries), &ne) {
 			return doctorCheck{name, doctorFail, "no nodes available on the route"}
+		}
+		if anyTierUDP(tiers) {
+			// The route's nodes were dropped because they dial UDP behind
+			// the TCP-only pre chain; say so, not just "no nodes".
+			ne.Message += "; " + udpPreChainReason
 		}
 		return doctorCheck{name, doctorFail, ne.Message}
 	}
@@ -373,6 +378,17 @@ func (d *doctorContext) checkAccount(a *config.Account) doctorCheck {
 		}
 	}
 	return doctorCheck{name, doctorFail, "no live node on the route"}
+}
+
+// anyTierUDP reports whether any tier was skipped because its nodes
+// dial UDP behind the TCP-only pre chain.
+func anyTierUDP(tiers []accountShowTier) bool {
+	for _, t := range tiers {
+		if t.Skipped && t.Reason == udpPreChainReason {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *doctorContext) exitDirectAccountCheck(a *config.Account) doctorCheck {

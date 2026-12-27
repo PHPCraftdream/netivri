@@ -41,6 +41,7 @@ func isHopPoolDialError(err error) bool {
 type mihomoPoolHop struct {
 	key           string
 	role          hopPoolRole
+	preBacked     bool
 	address       string
 	protocol      string
 	proxyConfig   proxyclient.Proxy
@@ -49,7 +50,10 @@ type mihomoPoolHop struct {
 	directCarrier bool
 	nodeAddress   string
 	carrier       *nodeHealth
-	now           func() time.Time
+	// evidenceFor extends the carrier-evidence window for a pre-backed hop;
+	// zero keeps the plain trafficAliveFor window.
+	evidenceFor time.Duration
+	now         func() time.Time
 }
 
 func (h *mihomoPoolHop) Key() string { return h.key }
@@ -74,7 +78,7 @@ func (h *mihomoPoolHop) DialContext(ctx context.Context, _, target string) (net.
 	var err error
 	var chain C.Chain
 	var providerChain C.Chain
-	negotiationEnds := time.Now().Add(hopNegotiationBudget)
+	negotiationEnds := time.Now().Add(h.hopBudget(ctx))
 	switch {
 	case h.role == postHopPool && !h.directCarrier:
 		if h.carrierMember == nil {
@@ -103,6 +107,8 @@ func (h *mihomoPoolHop) DialContext(ctx context.Context, _, target string) (net.
 		}
 		chain = append(C.Chain(nil), carrierConn.Chains()...)
 		providerChain = append(C.Chain(nil), carrierConn.ProviderChains()...)
+		// A pre-backed carrier can be slow: start the post budget only now.
+		negotiationEnds = h.postNegotiationEnd(ctx, negotiationEnds)
 	case h.role == postHopPool && h.directCarrier:
 		connectCtx, cancel := context.WithDeadline(ctx, negotiationEnds)
 		directConn, directErr := directPostCarrier.DialContext(connectCtx, proxyCarrierMetadata(h.proxyConfig))
@@ -146,7 +152,7 @@ func (h *mihomoPoolHop) DialContext(ctx context.Context, _, target string) (net.
 		var proxyErr *proxyclient.Error
 		if errors.As(err, &proxyErr) {
 			stagedErr := stageProxyError(ctx, proxyErr.Stage, err, proxyErr.TargetSent)
-			if h.role == postHopPool && !h.directCarrier && !recentNodeEvidence(h.carrier, h.clockNow()) {
+			if h.role == postHopPool && !h.directCarrier && !recentNodeEvidenceFor(h.carrier, h.clockNow(), h.evidenceFor) {
 				var staged *hopdial.StageError
 				if errors.As(stagedErr, &staged) && staged != nil {
 					staged.SuppressBlame = true
@@ -159,12 +165,53 @@ func (h *mihomoPoolHop) DialContext(ctx context.Context, _, target string) (net.
 	return &nativePoolConn{ExtendedConn: N.NewDeadlineConn(tunnel), chain: chain, providerChain: providerChain}, nil
 }
 
-// hopNegotiationBudget bounds one hop attempt up to the moment the target
-// request is sent: connecting to the hop, TLS setup and SOCKS5 negotiation. A
-// silent hop then fails while the connection's own deadline (Mihomo's 5 s)
-// still leaves time to try another hop, and the failure counts against the
-// hop instead of being lost as a context timeout.
-var hopNegotiationBudget = 3 * time.Second
+// Hop budgets: a simple role switch. A pre hop gets preHopBudget because a
+// slow hop such as Tor plus the node it reaches answers well inside it; a
+// hop without a pre (post hops and direct carriers) dials a known-fast path
+// and keeps the unchanged hopNegotiationBudget.
+const (
+	preHopBudget         = 15 * time.Second
+	hopNegotiationBudget = 3 * time.Second
+)
+
+// postNegotiationEnd renews the negotiation deadline after a pre-backed
+// carrier returns; a post-only hop keeps its original deadline.
+func (h *mihomoPoolHop) postNegotiationEnd(ctx context.Context, original time.Time) time.Time {
+	if h == nil || !h.preBacked || h.role != postHopPool || h.directCarrier {
+		return original
+	}
+	return time.Now().Add(h.hopBudget(ctx))
+}
+
+// hopBudgetOverride, when positive, caps the budget further. Tests set it to
+// make a silent hop fail quickly; production leaves it zero.
+var hopBudgetOverride time.Duration
+
+// hopBudget bounds one hop attempt: preHopBudget for a pre hop and the
+// unchanged hopNegotiationBudget otherwise, clamped to the enclosing deadline
+// of ctx so a silent hop still fails in time to try another hop, and the
+// failure counts against the hop instead of being lost as a context timeout.
+func (h *mihomoPoolHop) hopBudget(ctx context.Context) time.Duration {
+	deadline, _ := ctx.Deadline()
+	return hopBudgetAt(h.role, time.Now(), deadline)
+}
+
+// hopBudgetAt is hopBudget at a fixed moment, so tests need no clock races.
+func hopBudgetAt(role hopPoolRole, now, deadline time.Time) time.Duration {
+	budget := hopNegotiationBudget
+	if role == preHopPool {
+		budget = preHopBudget
+	}
+	if !deadline.IsZero() {
+		if left := deadline.Sub(now); left < budget {
+			budget = left
+		}
+	}
+	if hopBudgetOverride > 0 && hopBudgetOverride < budget {
+		budget = hopBudgetOverride
+	}
+	return budget
+}
 
 // errUnusableHop reports a hop URL the native proxy client rejects.
 var errUnusableHop = errors.New("hop URL is not usable by the native proxy client")
@@ -379,15 +426,21 @@ func (a *hopPoolAdapter) ListenPacketContext(context.Context, *C.Metadata) (C.Pa
 	return nil, &hopPoolDialError{cause: errors.New("hop pool packet dialing is unsupported")}
 }
 
-func recentNodeEvidence(health *nodeHealth, now time.Time) bool {
+// recentNodeEvidenceFor reports carrier evidence within window; a zero or
+// smaller window keeps the plain trafficAliveFor freshness bound. Down
+// carriers never count, whatever the window.
+func recentNodeEvidenceFor(health *nodeHealth, now time.Time, window time.Duration) bool {
 	if health == nil || health.Down() {
 		return false
 	}
-	if last := health.lastOKAt(); !last.IsZero() && !now.Before(last) && now.Sub(last) <= trafficAliveFor {
+	if window < trafficAliveFor {
+		window = trafficAliveFor
+	}
+	if last := health.lastOKAt(); !last.IsZero() && !now.Before(last) && now.Sub(last) <= window {
 		return true
 	}
 	lastTraffic := health.lastTraffic.Load()
-	return lastTraffic != 0 && now.UnixNano() >= lastTraffic && now.Sub(time.Unix(0, lastTraffic)) <= trafficAliveFor
+	return lastTraffic != 0 && now.UnixNano() >= lastTraffic && now.Sub(time.Unix(0, lastTraffic)) <= window
 }
 
 // isCapacityError recognizes local resource exhaustion: typed errnos first,

@@ -346,9 +346,17 @@ func buildAccountRoutePoolHopsWithValidation(accounts []config.Account, snapshot
 			}
 			continue
 		}
-		fillDemandNodes(&pool, infoSeen, d, snapshots, hops, allProviders)
+		skipped := fillDemandNodes(&pool, infoSeen, d, snapshots, hops, allProviders)
 		if len(pool.nodes[d.key]) == 0 {
-			return routePool{}, noNodesError(d.providers, d.countries)
+			err := noNodesError(d.providers, d.countries)
+			if skipped {
+				// Every node dialed UDP and was dropped for the pre chain.
+				var ce *cli.Error
+				if errors.As(err, &ce) {
+					ce.Message += "; " + udpPreChainReason
+				}
+			}
+			return routePool{}, err
 		}
 	}
 	return pool, nil
@@ -527,7 +535,7 @@ func sortPoolNodes(nodes []routePoolNode) {
 
 // fillDemandNodes adds the nodes of route d to pool: country by country, then
 // tier by tier, where a tier is the non-empty provider group of one country.
-func fillDemandNodes(pool *routePool, infoSeen map[string]bool, d routeDemand, snapshots map[string]*subscription.Snapshot, hops providerHops, allProviders []string) {
+func fillDemandNodes(pool *routePool, infoSeen map[string]bool, d routeDemand, snapshots map[string]*subscription.Snapshot, hops providerHops, allProviders []string) (skipped bool) {
 	groups := demandGroups(d, allProviders)
 	countries := d.countries
 	if len(countries) == 0 {
@@ -546,12 +554,80 @@ func fillDemandNodes(pool *routePool, infoSeen map[string]bool, d routeDemand, s
 				continue
 			}
 			sortPoolNodes(nodes)
+			added := 0
 			for _, n := range nodes {
+				// A UDP-dialing node cannot sit behind a chain hop, which is
+				// always TCP (socks5/http/https); skip it.
+				if udpNodeBehindPre(d, hops, n) {
+					skipped = true
+					continue
+				}
 				addRouteNode(pool, infoSeen, d, hops, tier, n)
+				added++
 			}
-			tier++
+			// Skip a tier when every node of the group was dropped, so the
+			// remaining tiers match what show prints.
+			if added > 0 {
+				tier++
+			}
 		}
 	}
+	return skipped
+}
+
+// udpNodeTypes always dial the node server over UDP (QUIC or WireGuard),
+// verified in third_party/mihomo adapter/outbound.
+var udpNodeTypes = map[string]bool{
+	"hysteria": true, "hysteria2": true, "tuic": true,
+	"shadowquic": true, "wireguard": true,
+}
+
+// nodeUDPDial reports whether a node dials the node server over UDP:
+// always for udpNodeTypes; mieru only with transport=UDP, openvpn only with
+// proto absent/udp/udp4 (default is udp), trusttunnel only with quic=true,
+// masque only without network=h2, ss only with the kcptun plugin.
+func nodeUDPDial(raw map[string]any) bool {
+	typ, _ := raw["type"].(string)
+	if udpNodeTypes[strings.ToLower(typ)] {
+		return true
+	}
+	switch strings.ToLower(typ) {
+	case "mieru":
+		v, _ := raw["transport"].(string)
+		return strings.EqualFold(v, "udp")
+	case "openvpn":
+		// normalizeProto: ""/udp/udp4 are UDP; tcp/tcp4 are TCP.
+		v, _ := raw["proto"].(string)
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "", "udp", "udp4":
+			return true
+		}
+		return false
+	case "trusttunnel":
+		// quic: true dials QUIC (UDP); the default transport is TCP.
+		v, _ := raw["quic"].(bool)
+		return v
+	case "masque":
+		// network h2 tunnels over TCP; anything else (default, h3) is QUIC.
+		v, _ := raw["network"].(string)
+		return v != "h2"
+	case "ss":
+		v, _ := raw["plugin"].(string)
+		return strings.EqualFold(v, "kcptun")
+	}
+	return false
+}
+
+// udpNodeBehindPre reports whether node n of route d dials UDP and has an
+// effective pre chain (account, provider or global, per nodeHops): chain
+// hops are TCP-only, so the node is unreachable. Proxy-only routes never
+// enter here.
+func udpNodeBehindPre(d routeDemand, hops providerHops, n routePoolNode) bool {
+	if !nodeUDPDial(n.raw) {
+		return false
+	}
+	pre, _ := nodeHops(d, hops, n.provider)
+	return len(pre) > 0 && !isNoneHops(pre)
 }
 
 // addRouteNode appends node n to route d at tier, with its hops when the route

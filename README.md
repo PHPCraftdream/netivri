@@ -290,10 +290,19 @@ candidates are alternatives, not serial hops.
 These are candidate alternatives: weighted health lowers a hop's selection
 weight after soft failures (score half-life 30 seconds); three hard failures
 in a row, or five soft failures without a success in between, quarantine it
-for 30 seconds, doubling on re-trip to 600 seconds. A hop that does not
-answer within 3 seconds (connect, TLS, SOCKS5 negotiation) fails at once so
-another hop is tried in the same connection. Quarantined
-hops are probed for revival. All-down pools still try candidates, never
+for 30 seconds, doubling on re-trip to 600 seconds. In the hop pool, a hop
+that does not get as far as sending the target within 3 seconds (15 seconds
+for a pre hop) fails at once so another hop is tried in the same connection;
+separately, a route that chains pre hops allows 25 seconds for the outer TCP
+dial. Nodes behind a chain are probed with at least a 20-second timeout every
+third round while they answer; quarantined hops are probed for revival. A
+route with an effective pre chain skips nodes that dial UDP: hysteria,
+hysteria2, tuic, shadowquic and wireguard always; mieru with `transport: UDP`;
+openvpn with `proto` absent, `udp` or `udp4` (the default is UDP); trusttunnel
+with `quic: true`; masque except `network: h2`; ss with the kcptun plugin —
+because a chain hop is TCP-only; a mixed route keeps its TCP nodes, and the
+command fails with `NO_NODES_FOR_COUNTRY` only when no usable node remains.
+All-down pools still try candidates, never
 bypassing a post proxy. Post hops bind per login and public-suffix-aware site
 domain for the default 24-hour lifetime. Role-separated health files are
 `{HOME}/run/hops-pre.health` and `{HOME}/run/hops-post.health`; state accepts

@@ -78,6 +78,16 @@ type stickyGroup struct {
 	events     func(ConnEvent) // optional, see Options.OnConnEvent
 	hedgeAll   bool            // test seam: fake members are hedgeable when set
 	blocks     *siteBlocks     // nodes blocked for sites that never answer
+	preRoute   bool            // extends the enclosing TCP dial timeout, see NetivriTCPTimeout
+}
+
+// NetivriTCPTimeout extends the enclosing TCP dial timeout of the tunnel on
+// pre routes only; other routes return 0 and keep Mihomo's default.
+func (g *stickyGroup) NetivriTCPTimeout() time.Duration {
+	if g.preRoute {
+		return preRouteTCPBudget
+	}
+	return 0
 }
 
 // newStickyGroup builds the group over real Mihomo member proxies.
@@ -387,6 +397,7 @@ type routePlan struct {
 	hops              []hopSet // the chain of every member, to say where a failure came from
 	prePools          []*hopPoolSpec
 	postPools         []*hopPoolSpec
+	preRoute          bool // any node chains a pre hop pool or a proxy stands for the node
 }
 
 // checkedTiers validates the tiers of a route of n nodes: none, or one
@@ -500,6 +511,7 @@ func buildRoutePlan(o Options, gen, index int, key string) (routePlan, bool, err
 	}
 	plan.hops = planHops(o, key, nodes)
 	plan.addMembers(o, key, nodes)
+	plan.preRoute = routeIsPre(o, key, nodes)
 	if err := plan.applyNodeLabels(o, key, len(nodes)); err != nil {
 		return routePlan{}, false, err
 	}
@@ -511,6 +523,22 @@ func buildRoutePlan(o Options, gen, index int, key string) (routePlan, bool, err
 	}
 	plan.tiers = tiers
 	return plan, true, nil
+}
+
+// preRouteTCPBudget extends the enclosing TCP dial timeout on pre routes,
+// where a chained hop can answer slower than Mihomo's 5 s default.
+const preRouteTCPBudget = 25 * time.Second
+
+// routeIsPre reports whether any node of route key chains a pre hop pool or
+// is a proxy standing for the node (the proxy-only chain), the same members
+// chainedMembers marks.
+func routeIsPre(o Options, key string, nodes []map[string]any) bool {
+	for i := range nodes {
+		if len(o.nodePrePool(key, i)) > 0 || proxyAsNode(nodes[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // planHops records the chain of every node of route key: the node and its
@@ -640,6 +668,7 @@ func buildStickyGroups(plans []routePlan, proxies map[string]C.Proxy, table *aff
 		group := newStickyGroupMembersWithHealthKeys(plan.group, memberAdapters, plan.labels, plan.healthKeys, plan.hops, table, health, observer)
 		group.proxies = append([]C.Proxy(nil), members...)
 		group.tiers = plan.tiers
+		group.preRoute = plan.preRoute
 		group.events = events
 		groups[plan.group] = adapter.NewProxy(group)
 	}

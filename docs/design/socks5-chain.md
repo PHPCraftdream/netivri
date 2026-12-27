@@ -136,7 +136,11 @@ and the bare node behind a post) are never probed on their own
 the member in the connection's chain, so a chained connection is counted for
 the right node. A failing pre or post proxy fails the probe, so the node
 goes down in the health table like a dead node, and the sticky group fails
-over inside the account's route. Hedging (`hedge.go`) decides by the adapter
+over inside the account's route. A node that carries a chained pool carrier
+does not need fresh evidence every interval: its last successful probe or
+traffic stays valid for four probe intervals (the idle cadence) plus the
+60-second traffic window, so a pre-backed carrier is not declared stale
+between its own probes. Hedging (`hedge.go`) decides by the adapter
 type of the member: a post member is a SOCKS5 adapter and is treated like any
 other member of that type.
 
@@ -182,6 +186,13 @@ output of the commands for the credentials they feed in.
   same node through different proxies share its health: a dead post proxy
   of one account can mark the node down for the other.
 - The global pre has no effect for an account without a route.
+- A chain hop is TCP-only: a route with an effective pre chain skips nodes
+  that dial UDP: hysteria, hysteria2, tuic, shadowquic and wireguard always;
+  mieru with `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4`
+  (the default is UDP); trusttunnel with `quic: true`; masque except
+  `network: h2`; ss with the kcptun plugin. A mixed route keeps its TCP nodes
+  and works; the command fails with `NO_NODES_FOR_COUNTRY` only when no usable
+  node remains, the message explaining this, not a missing UDP capability.
 - A default node together with a global post of several hops is refused.
 
 ## Tests

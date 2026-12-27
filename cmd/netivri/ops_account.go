@@ -146,7 +146,7 @@ func accountShowResult(ctx context.Context, home string, c *config.Config, login
 		return AccountShowResult{}, accountNotFound()
 	}
 	providers, countries := routeLists(*a)
-	tiers, e := accountShowTiers(home, c, providers, countries)
+	tiers, e := accountShowTiers(home, c, *a)
 	if e != nil {
 		return AccountShowResult{}, e
 	}

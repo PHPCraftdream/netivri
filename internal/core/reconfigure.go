@@ -387,6 +387,8 @@ func planProbeHooks(wo *WarmOptions, o Options, plans []routePlan, nameToLabel m
 	wo.onProbeGroup = probeGroupHealthHook(nameToHealthKey, health)
 	wo.Down = func(name string) bool { return health.downKey(nameToHealthKey[name]) }
 	wo.Idle = fallbackIdle(plans, health)
+	chain := chainedMembers(plans, o)
+	wo.Chain = func(name string) bool { return chain[name] }
 	keys := memberProbeKeys(plans, o)
 	wo.Same = func(name string) string { return keys[name] }
 }
