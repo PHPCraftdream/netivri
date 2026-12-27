@@ -105,6 +105,7 @@ var mcpJackTools = []mcpJackTool{
 	{name: "config_get", level: config.MCPJackRead, command: []string{"config", "get"}, desc: "Show the settings. Secrets are redacted.",
 		args: []mcpJackArg{{name: "key", desc: "One key such as fetch.mode; all without it"}}},
 	{name: "doctor", level: config.MCPJackRead, command: []string{"doctor"}, desc: "Check the whole setup in one pass."},
+	{name: "autostart_status", level: config.MCPJackRead, command: []string{"autostart", "status"}, desc: "Whether netivri starts when its user logs in, and with what command."},
 
 	// operate
 	{name: "provider_refresh", level: config.MCPJackOperate, command: []string{"sub", "update"}, desc: "Fetch the subscriptions again now.",
@@ -204,6 +205,8 @@ var mcpJackTools = []mcpJackTool{
 	{name: "config_set", level: config.MCPJackConfigure, command: []string{"config", "set"}, destructive: true,
 		desc: "Change one setting. The mcp-jack.* keys can be changed only on the machine itself.",
 		args: []mcpJackArg{{name: "key", required: true, desc: "A key of netivri_config_get"}, {name: "value", required: true, desc: "New value; none or empty clears where the key allows it"}}},
+	{name: "autostart_enable", level: config.MCPJackConfigure, command: []string{"autostart", "enable"}, destructive: true, desc: "Start netivri whenever its user logs in; an earlier entry is replaced. Nothing is started now."},
+	{name: "autostart_disable", level: config.MCPJackConfigure, command: []string{"autostart", "disable"}, destructive: true, desc: "Stop starting netivri at logon. The running proxy is left alone."},
 }
 
 var mcpJackLevels = []string{config.MCPJackRead, config.MCPJackOperate, config.MCPJackConfigure}
@@ -436,15 +439,16 @@ func wholeNumber(value any) (string, bool) {
 // angel are not among them: they would run inside the angel they stop (see
 // mcpjack_proxy.go).
 var mcpJackCommands = map[string]func(args []string, stdout io.Writer) error{
-	"status":  runStatus,
-	"sub":     runSub,
-	"node":    runNode,
-	"account": runAccount,
-	"config":  runConfig,
-	"server":  runServer,
-	"stats":   runStats,
-	"diag":    runDiag,
-	"doctor":  runDoctor,
+	"status":    runStatus,
+	"sub":       runSub,
+	"node":      runNode,
+	"account":   runAccount,
+	"config":    runConfig,
+	"server":    runServer,
+	"stats":     runStats,
+	"diag":      runDiag,
+	"doctor":    runDoctor,
+	"autostart": runAutostart,
 }
 
 // mcpJackRun runs one command in this process and returns the data it wrote, nil

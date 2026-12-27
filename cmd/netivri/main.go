@@ -16,20 +16,21 @@ var version = "0.0.0-dev"
 // answered by parseHelpRequest before a command is looked up, and
 // help_test.go checks that this table and the help topics agree.
 var commands = map[string]func(args []string, stdout io.Writer) error{
-	"up":       runUp,
-	"down":     runDown,
-	"restart":  runRestart,
-	"status":   runStatus,
-	"sub":      runSub,
-	"node":     runNode,
-	"account":  runAccount,
-	"config":   runConfig,
-	"server":   runServer,
-	"stats":    runStats,
-	"logs":     runLogs,
-	"diag":     runDiag,
-	"doctor":   runDoctor,
-	"mcp-jack": runMCPJack,
+	"up":        runUp,
+	"down":      runDown,
+	"restart":   runRestart,
+	"status":    runStatus,
+	"sub":       runSub,
+	"node":      runNode,
+	"account":   runAccount,
+	"config":    runConfig,
+	"server":    runServer,
+	"stats":     runStats,
+	"logs":      runLogs,
+	"diag":      runDiag,
+	"doctor":    runDoctor,
+	"mcp-jack":  runMCPJack,
+	"autostart": runAutostart,
 	"version": func(args []string, stdout io.Writer) error { //nolint:unparam // the commands table fixes the runner signature; version has no failure path
 		runVersion(args, stdout)
 		return nil

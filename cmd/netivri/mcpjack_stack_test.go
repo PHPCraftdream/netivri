@@ -151,7 +151,7 @@ func jackTools(t *testing.T, c *client.Client) map[string]jackToolInfo {
 }
 
 func TestMCPJackServerOffersTheToolsOfItsLevel(t *testing.T) {
-	for access, count := range map[string]int{config.MCPJackRead: 15, config.MCPJackOperate: 20, config.MCPJackConfigure: 40} {
+	for access, count := range map[string]int{config.MCPJackRead: 16, config.MCPJackOperate: 21, config.MCPJackConfigure: 43} {
 		tools := jackTools(t, jackStack(t, t.TempDir(), access, func(string, ...any) {}))
 		if len(tools) != count {
 			t.Errorf("%s: %d tools, want %d", access, len(tools), count)

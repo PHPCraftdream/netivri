@@ -398,3 +398,29 @@ func TestServiceAccountsCardShowsDefaultRoutePool(t *testing.T) {
 		t.Fatalf("default route pool is not after the accounts: %+v", c.Lines)
 	}
 }
+
+// The shell toggles autostart through the command itself.
+func TestServiceAutostartToggle(t *testing.T) {
+	m := useAutostart(t)
+	f := newServiceFixture(t, false)
+	line := func(id string) tui.CardLine {
+		l, _ := cardLine(f.s.workspace.Card, id)
+		return l
+	}
+	if line("autostart-state").Value != "off" || line("autostart").Label != "Turn autostart on" {
+		t.Fatalf("lines = %+v, %+v", line("autostart-state"), line("autostart"))
+	}
+	f.key("a")
+	if !m.state.Registered || line("autostart-state").Value != "on" || line("autostart").Label != "Turn autostart off" {
+		t.Fatalf("after a: registered=%v, %+v, toasts %q", m.state.Registered, line("autostart-state"), f.toasts)
+	}
+	f.key("a")
+	if m.state.Registered || line("autostart-state").Value != "off" {
+		t.Fatalf("after the second a: registered=%v, %+v", m.state.Registered, line("autostart-state"))
+	}
+	m.fail = errors.New("refused")
+	f.key("a")
+	if got := f.toasts[len(f.toasts)-1]; !strings.Contains(got, "refused") {
+		t.Fatalf("toast = %q", got)
+	}
+}

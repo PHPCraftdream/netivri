@@ -46,6 +46,7 @@ type mcpJackStep struct {
 // one has what it needs: a wrong flag or argument order fails here.
 func TestMCPJackEveryToolRunsItsCommand(t *testing.T) {
 	fetchFails := stubMCPJackNetwork(t)
+	useAutostart(t)
 	home := t.TempDir()
 	used := map[string]bool{}
 	run := func(steps ...mcpJackStep) {
@@ -75,6 +76,10 @@ func TestMCPJackEveryToolRunsItsCommand(t *testing.T) {
 	}
 
 	run(
+		mcpJackStep{tool: "autostart_status", args: nil, want: `"disabled"`},
+		mcpJackStep{tool: "autostart_enable", args: nil, want: `"enabled"`},
+		mcpJackStep{tool: "autostart_status", args: nil, want: `"this_home":true`},
+		mcpJackStep{tool: "autostart_disable", args: nil, want: `"was_enabled":true`},
 		mcpJackStep{tool: "config_set", args: map[string]any{"key": "fetch.mode", "value": "direct"}, want: "fetch.mode"},
 		mcpJackStep{tool: "config_get", args: map[string]any{"key": "fetch.mode"}, want: "direct"},
 		mcpJackStep{tool: "config_get", args: map[string]any{}, want: "mcp-jack"},

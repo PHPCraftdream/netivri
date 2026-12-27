@@ -29,6 +29,7 @@ type upOptions struct {
 	BindSet    bool // --bind given explicitly: overrides listen.bind
 	Home       string
 	Handshake  string // internal: handshake file of the spawning parent (angel child only)
+	HideWindow bool   // internal: close the console window of an autostart
 	// Cmd names the command in messages when it is not `up` (`restart` shares
 	// the flags and the checks); empty means `up`.
 	Cmd string
@@ -84,6 +85,8 @@ func parseUpFlags(cmd string, args []string, env func(string) string, userConfig
 	fs.StringVar(&opts.Bind, "bind", "127.0.0.1", "bind address")
 	// Internal, not part of the CLI contract: set only by angel.Spawn.
 	fs.StringVar(&opts.Handshake, "handshake", "", "internal: startup handshake file (requires --foreground)")
+	// Internal too: set only by the autostart entry (autostart.go).
+	fs.BoolVar(&opts.HideWindow, "hide-window", false, "internal: close the own console window")
 	homeFlag := fs.String("home", "", "state directory (default ./.netivri if it exists, NETIVRI_HOME, or the user config dir)")
 	localFlag := fs.Bool("local", false, "use ./.netivri in the current directory as the state directory, creating it")
 	// Global flags from docs/cli.md, accepted for compatibility: --json and
@@ -500,10 +503,18 @@ func newAuthenticator(cfg *config.Config, home string) (mihauth.Authenticator, e
 	return policy, nil
 }
 
-func runUp(args []string, stdout io.Writer) error {
+func runUp(args []string, stdout io.Writer) (failure error) {
 	opts, err := parseUp(args, os.Getenv, os.UserConfigDir)
 	if err != nil {
 		return err
+	}
+	if opts.HideWindow && opts.Handshake == "" {
+		hideOwnConsole()
+		defer func() {
+			if failure != nil {
+				logAutostartFailure(opts.Home, failure)
+			}
+		}()
 	}
 	cfg, err := loadConfig(opts.Home)
 	if err != nil {

@@ -44,7 +44,7 @@ Full management in the shell. The list shows Name, Protocol, Port and State. `a`
 
 ### Service
 
-The angel and its checks, the shell side of `up`, `down`, `status` and `doctor` (the same operations, not copies). The list has three rows: Angel, Checks and Accounts. The Angel card shows the state, listen address, process id, uptime and version of the running angel (re-read every 3 seconds, including while another tab is selected) and the actions Start (`s`), Stop... (`x`) and Restart... (`t`); Stop and Restart ask first and the confirmation names the open connections that will drop, Cancel is the default. Start of a running angel and Stop of a stopped one only say so; Restart of a stopped angel just starts it. The Checks card runs the checks of `netivri doctor` on demand (`c`) and lists each with its status and, for warnings and failures, the detail. The Accounts card shows the live activity of every account (connections and bytes, as in `status`). Under an account whose route has a pool of several hops, one line per pool shows it compactly, for example `post 3 hops: 2 up, 1 down` (a hop being probed counts as down). Errors are shown by message and hint only.
+The angel and its checks, the shell side of `up`, `down`, `status`, `doctor` and `autostart` (the same operations, not copies). The list has three rows: Angel, Checks and Accounts. The Angel card shows the state, listen address, process id, uptime and version of the running angel and the state of autostart (re-read every 3 seconds, including while another tab is selected) and the actions Start (`s`), Stop... (`x`), Restart... (`t`) and Turn autostart on/off (`a`); Stop and Restart ask first and the confirmation names the open connections that will drop, Cancel is the default. Start of a running angel and Stop of a stopped one only say so; Restart of a stopped angel just starts it. The Checks card runs the checks of `netivri doctor` on demand (`c`) and lists each with its status and, for warnings and failures, the detail. The Accounts card shows the live activity of every account (connections and bytes, as in `status`). Under an account whose route has a pool of several hops, one line per pool shows it compactly, for example `post 3 hops: 2 up, 1 down` (a hop being probed counts as down). Errors are shown by message and hint only.
 
 ### Logs
 
@@ -1019,6 +1019,48 @@ Errors: `USAGE` (exit 2) for an unknown {KEY}, a bad {VALUE} or missing
 arguments, `CONFIG_INVALID` (exit 2) when the resulting configuration
 does not validate (nothing is written then).
 
+### `autostart`
+
+```
+netivri autostart enable [--home {DIR} | --local]
+netivri autostart disable
+netivri autostart status [--home {DIR} | --local]
+```
+
+Runs `netivri up` when the current user logs in, without administrator rights.
+There is one entry per user.
+
+| System | Entry | `method` |
+|---|---|---|
+| Windows | value `netivri` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | `registry` |
+| Linux | user unit `~/.config/systemd/user/netivri.service`, enabled | `systemd` |
+| macOS | `~/Library/LaunchAgents/io.github.phpcraftdream.netivri.plist` | `launchd` |
+
+Android and Linux without `systemctl` answer `AUTOSTART_UNSUPPORTED`.
+
+The entry holds the path of the program and `up --home {DIR}` with the state
+directory of the call that enabled it. Flags such as `--port` are not kept:
+`listen.port` and `listen.bind` of `config.ktav` apply.
+
+- `autostart enable` writes the entry, replacing an earlier one, and switches it
+  back on when the system had switched it off. It starts nothing. What `up`
+  would refuse is refused and nothing is written. It answers like `status`, with
+  `note` and, when another command was registered, `replaced`.
+- `autostart disable` removes the entry, whichever state directory it names, and
+  leaves a running angel alone. It answers `autostart`, `method`, `location` and
+  `was_enabled`.
+- `autostart status` answers `autostart` (`enabled`, `disabled` or `blocked`:
+  registered but switched off in the Windows "Startup apps" list or with
+  `systemctl --user disable`), `method`, `location` and, when registered,
+  `command`, `home`, `this_home`, `executable_exists` and `executable_current`.
+
+On Linux the unit starts at logon; `loginctl enable-linger` starts it at boot.
+On Windows the console window of the start is closed at once, so a start that
+fails is written to the log of the state directory (`netivri logs`).
+
+Errors: `USAGE` (exit 2), `AUTH_REQUIRED` (2), `AUTOSTART_UNSUPPORTED` (1),
+`AUTOSTART_FAILED` (1) and, for `enable`, whatever `up` refuses.
+
 ### `mcp-jack`
 
 ```
@@ -1777,6 +1819,8 @@ Raw proxy mappings (credentials) are never printed.
 | `MCP_JACK_USER_NOT_FOUND` | 5 | `mcp-jack rm`: no user with this name |
 | `MCP_JACK_USER_EXISTS` | 6 | `mcp-jack add` / `mcp-jack import`: the name or the key is already registered |
 | `FILE_EXISTS` | 6 | `mcp-jack add`: the credential file already exists; nothing is overwritten |
+| `AUTOSTART_UNSUPPORTED` | 1 | `autostart`: this system has no autostart netivri can use (Android, Linux without systemd) |
+| `AUTOSTART_FAILED` | 1 | `autostart`: the system refused to read, write or remove the entry |
 | `DOCTOR_FAILED` | 7 | `doctor`: at least one check failed (the document is still printed on stdout) |
 | `INTERNAL` | 1 | Bug; details in `netivri logs` |
 

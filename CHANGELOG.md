@@ -8,6 +8,14 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `netivri autostart enable|disable|status`: netivri starts when the user logs
+  in (the Run key on Windows, a systemd user unit on Linux, a LaunchAgent on
+  macOS), without administrator rights. The same in the Service tab of the shell
+  (`a`) and as the mcp-jack tools `netivri_autostart_status`,
+  `netivri_autostart_enable` and `netivri_autostart_disable`.
+
 ### Changed
 
 - An account with neither a provider nor a country that has its own pre list
