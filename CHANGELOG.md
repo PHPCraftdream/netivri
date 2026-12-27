@@ -8,6 +8,14 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- An account with neither a provider nor a country that has its own pre list
+  now uses those proxies as its nodes, followed by the post hop: a chain made of
+  proxies only, with the health checks and failover of any route. Before, such a
+  pre list was ignored. The global `chain.pre_socks5` still does not apply to
+  such accounts, and an explicit `exit direct` account still rejects one.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

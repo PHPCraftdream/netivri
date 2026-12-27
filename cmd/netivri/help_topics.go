@@ -1466,8 +1466,9 @@ var helpTopics = []helpTopic{
 			"providers of the account follow in their order. A tier is the nodes of one (country, provider) pair, " +
 			"and a new connection goes to a node of the first tier that has one up, so a later tier is only a " +
 			"fallback. There is no fallback beyond the lists: no direct connection, and no country or provider " +
-			"the account does not name. An account with neither a provider nor a country uses the default route, " +
-			"which is direct until a node is selected. Explicit exit direct bypasses the VPN; it requires empty " +
+			"the account does not name. An account with neither a provider nor a country uses its own pre " +
+			"proxies as its nodes when it has a pre list, and otherwise the default route, which is direct until " +
+			"a node is selected. Explicit exit direct bypasses the VPN; it requires empty " +
 			"provider/country, rejects explicitly configured account pre-proxy and ignores inherited pre-proxy, and " +
 			"may use an effective post proxy directly. It exposes this machine's address and is never an automatic " +
 			"fallback. Direct accounts have no node tiers; `account show` reports effective pre_socks5 with source " +
