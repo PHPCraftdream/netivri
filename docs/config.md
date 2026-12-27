@@ -192,8 +192,9 @@ and the renderer writes singleton scalars or multi-entry arrays.
 
 - `pre_socks5` is how netivri reaches the VPN node: the node's own connection
   uses the configured pre proxy, if any. It applies to accounts with a route (a provider
-  and/or an exit country). An account without a route has no VPN node, so a
-  pre list never applies to it.
+  and/or an exit country). An account without a route has no VPN node: its own
+  pre list, if it has one, takes the node's place (see "Direct and post-only
+  scope"); the global pre list never applies to it.
 - `post_socks5` is where traffic goes after the VPN node: the node hands the
   connection to the configured post proxy, if any; that proxy connects to the destination. It
   applies to accounts with a route, to accounts without one (their traffic
@@ -291,8 +292,15 @@ netivri logs --level warn
 
 ## Direct and post-only scope
 
-A direct account can use its effective post candidates directly. A pre list
-only applies with a VPN node. A multi-entry `chain.post_socks5` is a pool for
+A direct account can use its effective post candidates directly and rejects a
+pre list.
+
+An account that has neither a provider nor a country, is not `exit direct`, and
+has its own `pre_socks5` list uses those proxies as the nodes of its route,
+followed by its effective post hop:
+`client -> netivri -> one of pre -> [post] -> destination`. They are probed,
+chosen and failed over like subscription nodes, and `status` lists them under
+the provider `@proxy`. A multi-entry `chain.post_socks5` is a pool for
 the account routes that inherit it and for connections without an account (the
 default route when no account route matches, and legacy auth), with the same
 weighted health and quarantine. Connections without a login share one anonymous

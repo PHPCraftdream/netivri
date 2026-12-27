@@ -30,6 +30,9 @@ func explicitNoChain(m map[string]string, key string) bool {
 	return ok && isNoChain(v)
 }
 
+// ProxyMapping renders a proxy URI, as a chain hop takes it, as a node mapping.
+func ProxyMapping(uri string) (map[string]any, error) { return chainProxy(uri, "") }
+
 // chainProxy parses an effective chain hop URI (socks5://, http:// for an HTTP
 // CONNECT proxy, https:// for one reached over TLS) and renders its Mihomo
 // proxy mapping.

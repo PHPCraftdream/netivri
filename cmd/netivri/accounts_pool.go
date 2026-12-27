@@ -340,6 +340,12 @@ func buildAccountRoutePoolHopsWithValidation(accounts []config.Account, snapshot
 			pool.routePost[d.key] = d.post
 			continue
 		}
+		if len(d.proxies) > 0 {
+			if err := fillProxyNodes(&pool, infoSeen, d); err != nil {
+				return routePool{}, err
+			}
+			continue
+		}
 		fillDemandNodes(&pool, infoSeen, d, snapshots, hops, allProviders)
 		if len(pool.nodes[d.key]) == 0 {
 			return routePool{}, noNodesError(d.providers, d.countries)
@@ -405,6 +411,8 @@ type routeDemand struct {
 	rawPost   config.HopList
 	perNode   bool
 	direct    bool
+	// proxies are the nodes of a route made of the account's pre proxies.
+	proxies config.HopList
 }
 
 // collectRouteDemands returns the distinct routes in account order, so the
@@ -431,6 +439,9 @@ func collectRouteDemands(accounts []config.Account, sortedProviders []string, gl
 func accountRouteDemand(a config.Account, sortedProviders []string, globalPre, globalPost config.HopList, hops providerHops) (routeDemand, bool) {
 	providers, countries := routeLists(a)
 	pre, post := inheritChain(a.PreSOCKS5, globalPre), inheritChain(a.PostSOCKS5, globalPost)
+	if proxyRoute(a) {
+		return proxyDemand(a, post), true
+	}
 	direct := a.Exit == "direct" || (len(providers) == 0 && len(countries) == 0)
 	if a.Exit == "direct" {
 		pre = config.HopList{"none"}
