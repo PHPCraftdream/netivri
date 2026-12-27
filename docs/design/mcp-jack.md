@@ -89,9 +89,9 @@ level.
 
 | Level | Tools |
 |---|---|
-| `read` (default) | status, accounts, subscriptions, countries, nodes, servers, protocols, statistics, settings, doctor, log, log search, open connections |
+| `read` (default) | status, accounts, subscriptions, countries, nodes, servers, protocols, statistics, settings, doctor, log, log search, open connections, autostart status |
 | `operate` | also: refresh subscriptions, dial diagnostics, probe the nodes, close connections, restart |
-| `configure` | also: add, change and remove accounts, subscriptions and servers; change settings; stop (`netivri_down`) |
+| `configure` | also: add, change and remove accounts, subscriptions and servers; change settings; turn autostart on and off; stop (`netivri_down`) |
 
 Tool names start with `netivri_`. A change of the configuration applies by
 itself, as after a command ([live-reload.md](live-reload.md)).

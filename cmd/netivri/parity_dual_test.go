@@ -48,6 +48,7 @@ var dualNoScenario = map[string]string{
 	"service.restart":    "restarts a process; its stored effect is none",
 	"service.status":     "read-only",
 	"service.doctor":     "read-only",
+	"service.autostart":  "stored by the system, not in the state directory; the shell calls the command itself",
 	"service.logs":       "read-only",
 	"service.stats":      "read-only",
 	"service.diag":       "read-only dial diagnostics",

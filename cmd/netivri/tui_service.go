@@ -18,12 +18,13 @@ import (
 // The Service screen: the angel (state, start, stop, restart), the checks of
 // `netivri doctor`, the live activity of the accounts and the mcp-jack server
 // with its users (tui_service_mcpjack.go), i.e. what the commands up, down,
-// status, doctor and mcp-jack do, through the same operations.
+// status, doctor, autostart and mcp-jack do, through the same operations.
 
 type serviceStatusMsg struct {
-	status  angel.Status
-	err     error
-	mcpJack mcpJackView
+	status    angel.Status
+	err       error
+	mcpJack   mcpJackView
+	autostart string
 }
 type serviceChecksMsg struct{ checks []doctorCheck }
 type serviceActionMsg struct {
@@ -54,6 +55,8 @@ type serviceScreen struct {
 	prompt   *tui.Prompt
 	flow     mcpJackFlow
 	mcpJack  mcpJackView
+	// autostart is the word of ServiceAutostartState, empty before the first read.
+	autostart string
 
 	mcpJackRead   func(string, angel.Status, bool) mcpJackView
 	mcpJackAdd    func(home, name, file, url string) (McpJackUserResult, error)
@@ -65,6 +68,9 @@ type serviceScreen struct {
 	stop   func(string) error
 	doctor func(string) []doctorCheck
 	wait   func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
+
+	autostartRead func(string) string
+	autostartSet  func(home string, on bool) error
 }
 
 func newServiceScreen(home string, env tui.Env) tui.Screen {
@@ -78,6 +84,7 @@ func newServiceScreen(home string, env tui.Env) tui.Screen {
 	}
 	s := &serviceScreen{home: home, env: env, theme: theme, list: l, selected: "angel",
 		probe: ServiceProbe, start: ServiceStart, stop: ServiceStop, doctor: ServiceChecks,
+		autostartRead: ServiceAutostartState, autostartSet: ServiceAutostart,
 		mcpJackRead: readMCPJackView, mcpJackAdd: McpJackUserAdd, mcpJackImport: McpJackUserImport, mcpJackRemove: McpJackUserRemove}
 	s.workspace = tui.NewWorkspace(l, s.buildCard("angel"))
 	s.workspace.SetTheme(theme)
@@ -123,6 +130,7 @@ func (s *serviceScreen) Bindings() tui.ActionHints {
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "stop")),
 		key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "restart")),
 		key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "run checks")),
+		key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "autostart on/off")),
 		key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "mcp-jack: add a user")),
 		key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "mcp-jack: import a key")),
 		key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "mcp-jack: remove a user")))
@@ -131,7 +139,7 @@ func (s *serviceScreen) KeyHints() string {
 	if s.dialog != nil {
 		return "Dialog: confirm or cancel"
 	}
-	return "↑/↓ select  Enter open  s start  x stop  t restart  c run checks"
+	return "↑/↓ select  Enter open  s start  x stop  t restart  c run checks  a autostart"
 }
 
 func (s *serviceScreen) bg(label string, w func() tea.Msg) tea.Cmd {
@@ -144,7 +152,7 @@ func (s *serviceScreen) bg(label string, w func() tea.Msg) tea.Cmd {
 func (s *serviceScreen) probeCmd() tea.Cmd {
 	return s.bg("Reading the service state", func() tea.Msg {
 		st, err := s.probe(s.home)
-		return serviceStatusMsg{status: st, err: err, mcpJack: s.mcpJackRead(s.home, st, err == nil)}
+		return serviceStatusMsg{status: st, err: err, mcpJack: s.mcpJackRead(s.home, st, err == nil), autostart: s.autostartRead(s.home)}
 	})
 }
 func (s *serviceScreen) tickCmd() tea.Cmd {
@@ -208,6 +216,7 @@ func (s *serviceScreen) Update(m tea.Msg) (tui.Screen, tea.Cmd) {
 		return s, tea.Batch(s.probeCmd(), s.tickCmd())
 	case serviceStatusMsg:
 		s.status, s.running, s.probed, s.mcpJack = x.status, x.err == nil, true, x.mcpJack
+		s.autostart = x.autostart
 		if x.err != nil {
 			s.status = angel.Status{}
 		}
@@ -224,7 +233,8 @@ func (s *serviceScreen) Update(m tea.Msg) (tui.Screen, tea.Cmd) {
 		if x.err != nil {
 			cmds = append(cmds, s.toast(serviceErrorText(x.err)))
 		} else {
-			cmds = append(cmds, s.toast(map[string]string{"start": "Angel started", "stop": "Angel stopped", "restart": "Angel restarted"}[x.kind]))
+			cmds = append(cmds, s.toast(map[string]string{"start": "Angel started", "stop": "Angel stopped", "restart": "Angel restarted",
+				"autostart-on": "netivri will start at the next logon", "autostart-off": "Autostart is off"}[x.kind]))
 		}
 		return s, tea.Batch(cmds...)
 	case serviceMCPJackDoneMsg:
@@ -297,6 +307,8 @@ func (s *serviceScreen) hotkey(k string) (tea.Cmd, bool) {
 		return s.requestStop(true), true
 	case "c":
 		return s.runChecks(), true
+	case "a":
+		return s.toggleAutostart(), true
 	}
 	if s.selected != "mcp-jack" {
 		return nil, false
@@ -326,6 +338,8 @@ func (s *serviceScreen) activateCard() (tui.Screen, tea.Cmd) {
 		return s, s.requestStop(true)
 	case "checks":
 		return s, s.runChecks()
+	case "autostart":
+		return s, s.toggleAutostart()
 	case "mcp-jack-add":
 		return s, s.mcpJackStartAdd()
 	case "mcp-jack-import":
@@ -379,6 +393,21 @@ func (s *serviceScreen) runStop(restart bool) tea.Cmd {
 		}
 		return serviceActionMsg{kind: kind}
 	})
+}
+
+// toggleAutostart turns autostart off when it is on for this state directory
+// and otherwise turns it on for it.
+func (s *serviceScreen) toggleAutostart() tea.Cmd {
+	switch s.autostart {
+	case "":
+		return nil // not read yet
+	case serviceAutostartNone:
+		return s.toast("Autostart is not supported on this system")
+	}
+	on := s.autostart != serviceAutostartOn
+	kind := map[bool]string{true: "autostart-on", false: "autostart-off"}[on]
+	s.busy = "Changing autostart"
+	return s.bg(s.busy, func() tea.Msg { return serviceActionMsg{kind: kind, err: s.autostartSet(s.home, on)} })
 }
 
 func (s *serviceScreen) runChecks() tea.Cmd {
@@ -505,15 +534,24 @@ func (s *serviceScreen) angelCard() *tui.Card {
 	if !s.probed {
 		state = "checking…"
 	}
+	autostartValue, autostartAction := s.autostart, "Turn autostart on"
+	if autostartValue == "" {
+		autostartValue = "—"
+	}
+	if s.autostart == serviceAutostartOn {
+		autostartAction = "Turn autostart off"
+	}
 	c := tui.NewCard("Angel", []tui.CardLine{
 		{ID: "state", Label: "State", Value: state, Kind: tui.CardReadOnly},
 		{ID: "listen", Label: "Listen", Value: listen, Kind: tui.CardReadOnly},
 		{ID: "process", Label: "Process", Value: process, Kind: tui.CardReadOnly},
 		{ID: "uptime", Label: "Uptime", Value: up, Kind: tui.CardReadOnly},
 		{ID: "version", Label: "Version", Value: version, Kind: tui.CardReadOnly},
+		{ID: "autostart-state", Label: "Autostart", Value: autostartValue, Kind: tui.CardReadOnly},
 		{ID: "start", Label: "Start", Hotkey: "s", Kind: tui.CardAction, Action: true, Disabled: s.running},
 		{ID: "stop", Label: "Stop...", Hotkey: "x", Kind: tui.CardAction, Action: true, Disabled: !s.running},
 		{ID: "restart", Label: "Restart...", Hotkey: "t", Kind: tui.CardAction, Action: true, Disabled: !s.running},
+		{ID: "autostart", Label: autostartAction, Hotkey: "a", Kind: tui.CardAction, Action: true, Disabled: s.autostart == "" || s.autostart == serviceAutostartNone},
 	})
 	if s.busy != "" {
 		c.Info = []string{s.busy + "…"}

@@ -23,17 +23,7 @@ func runRestart(args []string, stdout io.Writer) error {
 	if opts.Foreground {
 		return cli.Usage("restart: --foreground is not supported: the angel is restarted in the background")
 	}
-	cfg, err := loadConfig(opts.Home)
-	if err != nil {
-		return err
-	}
-	if _, _, err := mergeUp(opts, cfg); err != nil {
-		return err
-	}
-	if _, err := accountRoutePool(opts.Home, cfg); err != nil {
-		return err
-	}
-	if _, err := resolveServerSpecs(opts.Home, cfg); err != nil {
+	if err := checkStartable(opts); err != nil {
 		return err
 	}
 
@@ -48,6 +38,24 @@ func runRestart(args []string, stdout io.Writer) error {
 		return stoppedNotStarted(err, wasRunning)
 	}
 	cli.Success(stdout, restartData(st, wasRunning, previous))
+	return nil
+}
+
+// checkStartable refuses what `up` would refuse, without starting anything.
+func checkStartable(opts upOptions) error {
+	cfg, err := loadConfig(opts.Home)
+	if err != nil {
+		return err
+	}
+	if _, _, err := mergeUp(opts, cfg); err != nil {
+		return err
+	}
+	if _, err := accountRoutePool(opts.Home, cfg); err != nil {
+		return err
+	}
+	if _, err := resolveServerSpecs(opts.Home, cfg); err != nil {
+		return err
+	}
 	return nil
 }
 

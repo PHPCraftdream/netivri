@@ -126,11 +126,11 @@ var helpTopics = []helpTopic{
 				"Secrets are masked everywhere; the shell never prints a secret except the explicit, warned " +
 				"Show client link reveal on the Servers screen.",
 			"Service: the list has Angel, Checks and Accounts. The Angel card shows the state, listen address, process, " +
-				"uptime and version and has Start (s), Stop... (x) and Restart... (t); Stop and Restart ask first and " +
+				"uptime and version and has Start (s), Stop... (x), Restart... (t) and turning autostart on and off (a); Stop and Restart ask first and " +
 				"name the open connections that will drop. Checks runs the checks of 'netivri doctor' (c) and lists " +
 				"each with its status and detail; Accounts shows the live activity of every account and, under an " +
 				"account whose route has a hop pool, one line per pool such as 'post 3 hops: 2 up, 1 down'. It is the shell side " +
-				"of up, down, status and doctor.",
+				"of up, down, status, doctor and autostart.",
 			"Logs: the list shows the angel log, one line per entry with time, level and message, oldest first, the newest 200 lines by default. Follow is on (f): new lines appear as the angel writes them and the view stays at the bottom; scrolling up reads in the past, f or End returns to the live tail. l cycles the level filter (debug, info, warn, error: the level and above), / searches the shown lines (Esc clears), s sets a since window (30m, 2h, 7d; empty clears) and n the number of newest lines. It is the shell side of 'netivri logs', through the same reader.",
 			"Stats: the table of 'netivri stats' (per node or per account, b toggles) with the window (since) and the subscription, country, node and account filters as prompts, and r to reload; read-only. " +
 				"Settings: the global keys of config.ktav (Listen, Auth, Fetch, Chain) with the same validation as 'netivri config set'; secrets are set, never shown, and a change that needs an angel restart says so in the toast.",
@@ -354,6 +354,78 @@ var helpTopics = []helpTopic{
 			herr("NO_NODES_FOR_COUNTRY", cli.ExitNotFound, "an account's provider or country has no stored nodes; the running angel was not touched"),
 		},
 		SeeAlso: []string{"up", "down", "status"},
+	},
+	{
+		Name:    "autostart",
+		Group:   groupService,
+		Summary: "Start netivri when you log in",
+		Usage:   []string{"netivri autostart {enable|disable|status} [--home {DIR} | --local]"},
+		Description: "Registers 'netivri up' to run when the current user logs in, without administrator rights: a value " +
+			"of the Run key of the registry on Windows, a systemd user unit on Linux, a LaunchAgent on macOS. There is " +
+			"one entry per user. It names the program file and the state directory of the call that enabled it, so " +
+			"the settings at logon are those of its config.ktav; flags of 'up' such as --port are not kept, store " +
+			"them with 'netivri config set listen.port'.",
+		Examples: []helpExample{
+			{"Start netivri at every logon", "netivri autostart enable"},
+			{"See what is registered", "netivri autostart status"},
+			{"Do not start it any more", "netivri autostart disable"},
+		},
+		SeeAlso: []string{"autostart enable", "autostart status", "up"},
+	},
+	{
+		Name:    "autostart enable",
+		Group:   groupService,
+		Summary: "Register netivri to start at logon",
+		Usage:   []string{"netivri autostart enable [--home {DIR} | --local]"},
+		Description: "Writes the entry, replacing an earlier one (replaced in the answer), and switches it back on when " +
+			"the system had switched it off. Nothing is started now: netivri up does that. What 'up' would refuse, " +
+			"such as an invalid configuration, is refused here, because at logon nobody would see it. A start that " +
+			"fails on Windows is written to the log (netivri logs). On Linux the unit starts at logon; to start it at " +
+			"boot without a logon run 'loginctl enable-linger'. After moving the program file, enable again.",
+		Flags: []helpFlag{
+			{"--home {DIR}", "State directory to start with (see the global flags in 'netivri help')."},
+			{"--local", "Start with ./.netivri of the current directory."},
+		},
+		Examples: []helpExample{
+			{"Start netivri at every logon", "netivri autostart enable"},
+			{"Start another profile instead", "netivri autostart enable --home ./work-profile"},
+		},
+		Errors: []helpError{
+			herr("AUTOSTART_UNSUPPORTED", cli.ExitInternal, "there is no autostart here: Android, or Linux without systemd"),
+			herr("AUTOSTART_FAILED", cli.ExitInternal, "the system refused the entry, for example no systemd user session, or a command too long for Windows"),
+			herr("AUTH_REQUIRED", cli.ExitUsage, "the stored listen.bind is not loopback and there is no proxy authentication"),
+		},
+		SeeAlso: []string{"autostart disable", "autostart status", "config set"},
+	},
+	{
+		Name:    "autostart disable",
+		Group:   groupService,
+		Summary: "Do not start netivri at logon",
+		Usage:   []string{"netivri autostart disable"},
+		Description: "Removes the entry, whichever state directory it names. A running angel is left alone. Repeating " +
+			"it succeeds with was_enabled false.",
+		Examples: []helpExample{{"Remove the entry", "netivri autostart disable"}},
+		Errors: []helpError{
+			herr("AUTOSTART_UNSUPPORTED", cli.ExitInternal, "there is no autostart here"),
+			herr("AUTOSTART_FAILED", cli.ExitInternal, "the entry could not be removed"),
+		},
+		SeeAlso: []string{"autostart enable", "down"},
+	},
+	{
+		Name:    "autostart status",
+		Group:   groupService,
+		Summary: "Show what starts at logon",
+		Usage:   []string{"netivri autostart status [--home {DIR} | --local]"},
+		Description: "Answers autostart (enabled, disabled, or blocked: registered but switched off in the Windows " +
+			"'Startup apps' list or with systemctl --user disable), method and location and, when registered, command, " +
+			"home, this_home (it names the state directory of this call), executable_exists and executable_current " +
+			"(the entry runs the program you ran now).",
+		Examples: []helpExample{{"See the entry", "netivri autostart status"}},
+		Errors: []helpError{
+			herr("AUTOSTART_UNSUPPORTED", cli.ExitInternal, "there is no autostart here"),
+			herr("AUTOSTART_FAILED", cli.ExitInternal, "the entry could not be read"),
+		},
+		SeeAlso: []string{"autostart enable", "status"},
 	},
 	{
 		Name:    "status",
@@ -1192,7 +1264,7 @@ var helpTopics = []helpTopic{
 			"Tools of read: netivri_status, netivri_account_list, netivri_account_show, netivri_provider_list, " +
 				"netivri_provider_countries, netivri_node_list, netivri_server_protocols, netivri_server_list, " +
 				"netivri_server_show, netivri_stats, netivri_config_get, netivri_doctor, netivri_log, " +
-				"netivri_log_search, netivri_connections.",
+				"netivri_log_search, netivri_connections, netivri_autostart_status.",
 			"operate adds: netivri_provider_refresh, netivri_diag_dial, netivri_connection_close, " +
 				"netivri_node_probe, netivri_restart.",
 			"configure adds: netivri_provider_add, netivri_provider_preview, netivri_provider_set, " +
@@ -1200,7 +1272,8 @@ var helpTopics = []helpTopic{
 				"netivri_account_clone, netivri_account_set_provider, netivri_account_set_country, " +
 				"netivri_account_set_exit, netivri_account_set_clients, netivri_account_set_hops, " +
 				"netivri_account_remove, netivri_server_add, netivri_server_update, netivri_server_rotate, " +
-				"netivri_server_remove, netivri_config_set, netivri_down. netivri_down needs confirm: true and " +
+				"netivri_server_remove, netivri_config_set, netivri_autostart_enable, netivri_autostart_disable, " +
+				"netivri_down. netivri_down needs confirm: true and " +
 				"stops this server too: only netivri up on the machine brings it back.",
 			"A tool takes the arguments its list shows and answers with the data of the command of the same " +
 				"kind; errors are CODE: message (hint). An answer over 56 KiB is refused with TOO_LARGE: narrow it " +
