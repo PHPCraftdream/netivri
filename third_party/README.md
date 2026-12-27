@@ -95,3 +95,11 @@
    goroutine of one connection and took the whole angel down once. A buffer
    without the room is now copied into one that has it. Behaviour is
    unchanged for a buffer that has the room.
+9. **Extensible TCP dial timeout** (`tunnel/netivri_tcp_timeout.go` plus one
+   line in `tunnel/tunnel.go`): `handleTCPConn` takes its enclosing dial
+   timeout from `netivriDialTimeout`, which honours an optional
+   `NetivriTCPTimeout` interface on the dialed adapter instead of the fixed
+   `C.DefaultTCPTimeout` (5 s). netivri's sticky group returns 25 s only on
+   pre routes (a node with a pre hop pool or a proxy standing for the node),
+   where a chained hop can answer slower than 5 s; adapters without the
+   interface and all other routes keep the unchanged default.
