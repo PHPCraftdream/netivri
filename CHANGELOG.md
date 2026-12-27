@@ -30,15 +30,23 @@ versions; every such change is listed here.
 - A route with an effective pre chain skips nodes that dial UDP: hysteria,
   hysteria2, tuic, shadowquic and wireguard always; mieru with
   `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4` (the default
-  is UDP); trusttunnel with `quic: true`; masque except `network: h2`; ss with
-  the kcptun plugin — because a chain hop is TCP-only. A mixed route keeps its
+  is UDP); trusttunnel with `quic: true`; masque except `network: h2`; vmess
+  with `network: mkcp` or `kcp`; vless with `network: xhttp` and HTTP/3, used
+  only when the TLS ALPN is exactly `h3`, for the upload or the download
+  transport; ss with exactly the kcptun plugin (no other plugin) — because a
+  chain hop is TCP-only. A mixed route keeps its
   TCP nodes and works; the command fails with `NO_NODES_FOR_COUNTRY` only when
   no usable node remains, and its message says the nodes dial UDP, not that a
-  UDP capability is missing. `account show` and `doctor` apply the same rule: a
-  country/provider pair whose every node dials UDP behind the chain is shown
-  skipped with that reason. `account set-country` and `account set-provider`
+  UDP capability is missing. `account show` marks a country/provider pair
+  whose every node dials UDP behind the chain as skipped with that reason;
+  `doctor` counts only the nodes that remain and mentions UDP only when
+  filtering leaves the account with no usable nodes. `account set-country` and `account set-provider`
   validation now counts the global pre chain, so an account that only the
   global pre would strand is refused before anything is written.
+- On reload the warm-up probe schedule and node health transfer by
+  chain-specific health identity, not the shared node label: a chained
+  (pre-backed) member and an ordinary member carrying the same label keep
+  their own probe due times and liveness across the change.
 
 ## [0.2.0] - 2026-12-26
 

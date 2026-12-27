@@ -261,13 +261,17 @@ probes keep the usual interval, so connection failover is unchanged.
 A route with an effective pre chain skips nodes that dial UDP: hysteria,
 hysteria2, tuic, shadowquic and wireguard always; mieru with
 `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4` (the default
-is UDP); trusttunnel with `quic: true`; masque except `network: h2`; ss with
-the kcptun plugin — a chain hop is TCP-only, so the node could never connect.
-A mixed route keeps its TCP nodes and works; the command fails with
+is UDP); trusttunnel with `quic: true`; masque except `network: h2`; vmess
+with `network: mkcp` or `kcp`; vless with `network: xhttp` and HTTP/3, used
+only when the TLS ALPN is exactly `h3`, for the upload or the download
+transport; ss with exactly the kcptun plugin (no other plugin) — a chain hop
+is TCP-only, so the node could never connect. A mixed route keeps its TCP
+nodes and works; the command fails with
 `NO_NODES_FOR_COUNTRY` only when no usable node remains, and its message says
 the nodes dial UDP; it does not mean a UDP capability is missing. `account
-show` and `doctor` apply the same rule: a pair whose every node dials UDP
-behind the chain is shown skipped with that reason, and `account
+show` marks a pair whose every node dials UDP behind the chain as skipped
+with that reason; `doctor` counts only the nodes that remain and mentions UDP
+only when filtering leaves the account with no usable nodes. `account
 set-country`/`set-provider` validation counts the global pre chain, so an
 account that only the global pre would strand is refused before anything is
 written.

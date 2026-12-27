@@ -115,7 +115,9 @@ func TestChainProbeDeadlines(t *testing.T) {
 		w.probe = probe
 		probeAt, confirmAt = time.Time{}, time.Time{}
 		start := time.Now()
-		w.measure(context.Background(), testWarmProxy{name: "netivri-chained"})
+		if _, _, err := w.measure(context.Background(), testWarmProxy{name: "netivri-chained"}); !errors.Is(err, errChainTestFail) {
+			t.Errorf("measure error = %v, want %v", err, errChainTestFail)
+		}
 		return start
 	}
 	start := run(true)

@@ -299,7 +299,10 @@ third round while they answer; quarantined hops are probed for revival. A
 route with an effective pre chain skips nodes that dial UDP: hysteria,
 hysteria2, tuic, shadowquic and wireguard always; mieru with `transport: UDP`;
 openvpn with `proto` absent, `udp` or `udp4` (the default is UDP); trusttunnel
-with `quic: true`; masque except `network: h2`; ss with the kcptun plugin —
+with `quic: true`; masque except `network: h2`; vmess with `network: mkcp` or
+`kcp`; vless with `network: xhttp` and HTTP/3, used only when the TLS ALPN is
+exactly `h3`, for the upload or the download transport; ss with exactly the
+kcptun plugin (no other plugin) —
 because a chain hop is TCP-only; a mixed route keeps its TCP nodes, and the
 command fails with `NO_NODES_FOR_COUNTRY` only when no usable node remains.
 All-down pools still try candidates, never

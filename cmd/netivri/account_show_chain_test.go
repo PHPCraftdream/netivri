@@ -102,7 +102,7 @@ func TestShowTiersDropUDPBehindProviderPreOnlyForThatProvider(t *testing.T) {
 
 func TestAccountShowTiersApplyGlobalChain(t *testing.T) {
 	home := t.TempDir()
-	storeSnap(t, home, "p", udpNode("1", "hysteria2", nil))
+	storeSnap(t, home, udpNode("1", "hysteria2", nil))
 	cfg := &config.Config{
 		Subscriptions: []config.Subscription{{Name: "p"}},
 		Chain:         config.Chain{PreSOCKS5: config.HopList{"socks5://hop.example:1080"}},

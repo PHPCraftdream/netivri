@@ -142,9 +142,7 @@ func (i *Instance) reconfigureRouted(old *routingState, o Options) error {
 	old.warm.Close()
 	nameToLabel := memberNameLabels(plans)
 	nameToHealthKey := memberNameHealthKeys(plans)
-	// The probe schedule follows the node label, not its hop chain: a changed
-	// hop must not make every node of the route probe at once.
-	backoff := carryBackoff(old.warm.backoffByName(), old.memberLabels, nameToLabel)
+	backoff := reloadBackoff(old, nameToHealthKey)
 
 	// The poller also feeds the nodes that only open connections still use;
 	// their records are made now, before the new groups read the table
@@ -600,9 +598,8 @@ func planLabels(plans []routePlan) []string {
 	return labels
 }
 
-// carryBackoff moves the probe schedule of the old proxy names to the new
-// names of the same node labels. A label that is a member of several routes
-// keeps its longest backoff.
+// liveConnHealthKeys keeps the health-key entries of labels whose proxy name
+// is still in the chain of an open connection.
 func liveConnHealthKeys(source trackerSource, healthKeys, labels map[string]string) map[string]string {
 	out := make(map[string]string)
 	legacyLabels := len(healthKeys) == 0
@@ -625,6 +622,15 @@ func liveConnHealthKeys(source trackerSource, healthKeys, labels map[string]stri
 	return out
 }
 
+// reloadBackoff moves the old probe schedules into the new member names by the
+// stable health-key identity, so chained and ordinary carriers of one label keep their own due times.
+func reloadBackoff(old *routingState, nameToHealthKey map[string]string) map[string]probeSchedule {
+	return carryBackoff(old.warm.backoffByName(), old.memberHealthKeys, nameToHealthKey)
+}
+
+// carryBackoff moves the probe schedule of the old proxy names to the new
+// names of the same health-key identity. An identity probed under several
+// names keeps its longest backoff.
 func carryBackoff(old map[string]probeSchedule, oldKeys, newKeys map[string]string) map[string]probeSchedule {
 	byKey := make(map[string]probeSchedule, len(old))
 	for name, st := range old {

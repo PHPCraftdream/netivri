@@ -238,6 +238,97 @@ func TestCarryBackoffByLabel(t *testing.T) {
 	}
 }
 
+// reloadFixture is the setup shared by the reloadBackoff tests: two routes
+// over the same node, one chained and one ordinary carrier of the shared
+// label, and a real old-generation warmer whose probes all succeeded at now.
+type reloadFixture struct {
+	o     Options
+	plans []routePlan
+	seed  map[string]probeSchedule
+}
+
+func reloadedSeedFixture(t *testing.T, now time.Time) reloadFixture {
+	t.Helper()
+	const interval = 45 * time.Second
+	o := Options{
+		RouteNodes: map[string][]map[string]any{
+			"pre":   {testNode("192.0.2.1")}, // same node on both routes
+			"plain": {testNode("192.0.2.1")}, // same node, shared label
+		},
+		RoutePre:      map[string]string{"pre": "socks5://hop.example:1080"},
+		RoutePostPool: map[string][]string{"plain": {"socks5://post-a.example:1080", "socks5://post-b.example:1080"}},
+		AccountRoute:  map[string]string{"a": "pre", "b": "plain"},
+		NodeLabels:    map[string][]string{"pre": {"p/shared"}, "plain": {"p/shared"}},
+	}
+	plansOf := func(gen int) []routePlan {
+		plans, err := buildRoutePlansGen(o, gen)
+		if err != nil {
+			t.Fatalf("buildRoutePlansGen gen %d: %v", gen, err)
+		}
+		if len(plans) != 2 {
+			t.Fatalf("gen %d plans = %d, want 2", gen, len(plans))
+		}
+		return plans
+	}
+	oldPlans, newPlans := plansOf(1), plansOf(2)
+	name := func(plans []routePlan, key string) string {
+		for _, plan := range plans {
+			if plan.key == key && len(plan.names) > 0 {
+				return plan.names[0]
+			}
+		}
+		t.Fatalf("no plan %q", key)
+		return ""
+	}
+	oldWrapper := name(oldPlans, "plain")
+	chain := chainedMembers(oldPlans, o)
+	// A real warmer on the old generation: the chained member probes at 2.5
+	// intervals, the ordinary carrier and its post wrapper at the base one.
+	w := &warmer{options: WarmOptions{ProbeInterval: interval, ProbeTimeout: time.Second, ProbeURL: "http://probe.invalid/"}, clock: testWarmClock{now: now}}
+	w.options.Chain = func(name string) bool { return chain[name] }
+	w.proxies = []C.Proxy{
+		testWarmProxy{name: name(oldPlans, "pre"), typ: C.Socks5},
+		testWarmProxy{name: oldWrapper, typ: C.Socks5},
+		testWarmProxy{name: strings.TrimSuffix(oldWrapper, "-post"), typ: C.Socks5},
+	}
+	w.probe = func(context.Context, C.Proxy, string) (uint16, error) { return 9, nil }
+	w.probeAll(context.Background())
+	old := &routingState{
+		warm:             w,
+		memberLabels:     memberNameLabels(oldPlans),
+		memberHealthKeys: memberNameHealthKeys(oldPlans),
+	}
+	return reloadFixture{
+		o:     o,
+		plans: newPlans,
+		seed:  reloadBackoff(old, memberNameHealthKeys(newPlans)),
+	}
+}
+
+func TestReloadBackoffKeepsChainedDueOffCarrier(t *testing.T) {
+	const interval = 45 * time.Second
+	now := time.Unix(2000, 0)
+	f := reloadedSeedFixture(t, now)
+	newChain := chainedMembers(f.plans, f.o)
+	chainedDue, baseDue := now.Add(5*interval/2), now.Add(interval)
+	for _, plan := range f.plans {
+		for _, name := range plan.names {
+			want := baseDue
+			if newChain[name] {
+				want = chainedDue
+			}
+			if s := f.seed[name]; s.nextDue != want {
+				t.Errorf("%s (%s) due = %v, want %v", name, plan.key, s.nextDue, want)
+			}
+			if plan.key == "plain" {
+				if s := f.seed[strings.TrimSuffix(name, "-post")]; s.nextDue != baseDue {
+					t.Errorf("ordinary base carrier due = %v, want its own %v (chained nextDue leaked)", s.nextDue, baseDue)
+				}
+			}
+		}
+	}
+}
+
 func TestWarmLeavesAndSeededBackoff(t *testing.T) {
 	proxies := map[string]C.Proxy{
 		"netivri-r0-0":    testWarmProxy{name: "netivri-r0-0", typ: C.Socks5},

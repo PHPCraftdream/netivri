@@ -660,7 +660,7 @@ The checks:
 | `angel` | An angel runs for this state directory (pid, uptime); `fail` when status reports `core: "down"`; the `angel` check includes `reload.last_error` when present. |
 | `listen` | The address the running angel reports and its `allowed_clients` rule; `fail` when its core is down; when nothing runs, whether the configured port is free (a local probe). |
 | `subscriptions` | Every configured subscription has a stored snapshot no older than twice `fetch.update_interval` (skipped when the interval is `off`), and every account names configured subscriptions only (a `fail` even while the angel is down). |
-| `account {ACCOUNT}` | One per account: its route has stored nodes (`fail` otherwise, like `NO_NODES_FOR_COUNTRY`; nodes that dial UDP behind an effective pre chain do not count, like in `account show`); with a running angel, a node in service in the first tier that has nodes (`warn` when only a fallback tier is in service, `fail` when none is; a node is in service unless the routing has taken it out, so a single failed probe does not count against it). Without an angel the stored nodes are counted and the liveness part is a `warn`; until the warm-up has probed the route it is a `warn` too. An explicit direct exit reports `exit: direct`; doctor warns if served by a non-loopback server. An account with neither provider nor exit country uses the default route. |
+| `account {ACCOUNT}` | One per account: its route has stored nodes (`fail` otherwise, like `NO_NODES_FOR_COUNTRY`; nodes that dial UDP behind an effective pre chain do not count; UDP is named only when filtering leaves the account with no usable nodes; the pair reason itself is in `account show`); with a running angel, a node in service in the first tier that has nodes (`warn` when only a fallback tier is in service, `fail` when none is; a node is in service unless the routing has taken it out, so a single failed probe does not count against it). Without an angel the stored nodes are counted and the liveness part is a `warn`; until the warm-up has probed the route it is a `warn` too. An explicit direct exit reports `exit: direct`; doctor warns if served by a non-loopback server. An account with neither provider nor exit country uses the default route. |
 | `hop state` | Only when `{HOME}/run/hops-pre.health` or `hops-post.health` exists: each file is readable and how many dead hops it holds (`warn` for an unreadable file; the angel then starts without that stored state and rewrites it). The hops are never named. |
 | `hop pools` | Only with a running angel that reports a pool (a role with more than one hop on an account route): `ok` with the count of up hops, `warn` when every hop of a pool is quarantined, in the wording of the log line: `hop pre pool (alice, eve): all 3 hops are down, trying them anyway`. The accounts sharing the pool are listed. |
 | `hop persistence` | Only when some pool hop cannot be written to the hop state files (a key the store rejects): `ok` with an `info:` detail; such a hop works normally, its quarantine is only forgotten when the angel restarts. |
@@ -908,11 +908,15 @@ provider or global) is TCP end to end: it skips stored nodes that dial the
 node server over UDP — hysteria, hysteria2, tuic, shadowquic and wireguard
 always; mieru with `transport: UDP`; openvpn with `proto` absent, `udp` or
 `udp4` (the default is UDP); trusttunnel with `quic: true`; masque except
-`network: h2`; ss with the kcptun plugin. `account show` and `doctor` apply
-the same rule: a pair whose every node dials UDP behind the chain is shown
-skipped with that reason, and `account set-country`/`set-provider` return
+`network: h2`; vmess with `network: mkcp` or `kcp`; vless with
+`network: xhttp` and HTTP/3, used only when the TLS ALPN is exactly `h3`, for
+the upload or the download transport; ss with exactly the kcptun plugin (no
+other plugin). `account show` marks a pair whose every node dials UDP behind
+the chain as skipped with that reason; `doctor` counts only the nodes that
+remain and mentions UDP only when filtering leaves the account with no
+usable nodes. `account set-country`/`set-provider` return
 `NO_NODES_FOR_COUNTRY` before writing anything when the account would be left
-there — the global pre chain counts too. Hop timings: one attempt through a
+with no eligible nodes — the global pre chain counts too. Hop timings: one attempt through a
 hop has 3 seconds to reach the target request (15 seconds for a pre hop,
 clamped to the time the connection has left); a route that chains pre hops
 allows 25 seconds for the outer TCP dial (other routes keep 5); nodes behind
@@ -1776,7 +1780,7 @@ Raw proxy mappings (credentials) are never printed.
 | `SUB_SNAPSHOT_INVALID` | 1 | A stored snapshot exists but is corrupt or unreadable (a missing one is not an error); `sub update` rewrites it |
 | `NODE_NOT_FOUND` | 5 | No node with that id or name |
 | `NODE_INVALID` | 2 | A stored node cannot be used by the core (unsupported type or a malformed mapping); the message names only the type and the server shape, never a secret |
-| `NO_NODES_FOR_COUNTRY` | 5 | `up`: an account has no route because no stored node matches its provider and/or country (a bound provider that is not configured or holds no snapshot counts too); the nodes need not be alive. A route with an effective pre proxy chain skips nodes that dial UDP (hysteria, hysteria2, tuic, shadowquic, wireguard always; mieru with `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4`; trusttunnel with `quic: true`; masque except `network: h2`; ss with kcptun) because a chain hop is TCP-only; a mixed route keeps its TCP nodes, and the error appears only when no usable node remains, the message saying the nodes dial UDP and not a missing UDP capability. `account set-country` and `account set-provider` return it, before writing anything, when an account would be left in that state — the global pre chain counts too |
+| `NO_NODES_FOR_COUNTRY` | 5 | `up`: an account has no route because no stored node matches its provider and/or country (a bound provider that is not configured or holds no snapshot counts too); the nodes need not be alive. A route with an effective pre proxy chain skips nodes that dial UDP (hysteria, hysteria2, tuic, shadowquic, wireguard always; mieru with `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4`; trusttunnel with `quic: true`; masque except `network: h2`; vmess with `network: mkcp` or `kcp`; vless with `network: xhttp` and HTTP/3, only when the TLS ALPN is exactly `h3`, upload or download; ss with exactly kcptun) because a chain hop is TCP-only; a mixed route keeps its TCP nodes, and the error appears only when no usable node remains, the message saying the nodes dial UDP and not a missing UDP capability. `account set-country` and `account set-provider` return it, before writing anything, when an account would be left in that state — the global pre chain counts too |
 | `NO_ROUTE` | 5 | `diag dial`: the account has no route (neither provider nor exit country) |
 | `DIAG_FAILED` | 3 | `diag dial`: the run could not proceed (for example an unusable node mapping) |
 | `NODE_UNREACHABLE` | 3 | Test through the node failed |

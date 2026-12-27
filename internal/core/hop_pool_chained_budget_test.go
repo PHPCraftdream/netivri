@@ -150,7 +150,7 @@ func TestRecentNodeEvidenceForBoundedByWindow(t *testing.T) {
 	last := time.Unix(1000, 0)
 	window := idleProbeFactor*defaultProbeInterval + trafficAliveFor
 	health := &nodeHealth{lastOK: last}
-	at := func(d time.Duration) time.Time { return last.Add(d) }
+	at := last.Add
 
 	if !recentNodeEvidenceFor(health, at(4*defaultProbeInterval+30*time.Second), window) {
 		t.Fatal("pre-backed evidence expired inside the 4x interval window")
@@ -213,7 +213,7 @@ func TestPostNegotiationEndRenewsOnlyPreBacked(t *testing.T) {
 	before := time.Now()
 	got := preBacked.postNegotiationEnd(context.Background(), original)
 	after := time.Now()
-	if min, max := before.Add(500*time.Millisecond), after.Add(500*time.Millisecond); got.Before(min) || got.After(max) {
-		t.Fatalf("pre-backed deadline %v outside renewed budget bounds [%v, %v]", got, min, max)
+	if lo, hi := before.Add(500*time.Millisecond), after.Add(500*time.Millisecond); got.Before(lo) || got.After(hi) {
+		t.Fatalf("pre-backed deadline %v outside renewed budget bounds [%v, %v]", got, lo, hi)
 	}
 }

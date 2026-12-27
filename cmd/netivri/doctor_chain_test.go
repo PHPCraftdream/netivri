@@ -9,7 +9,7 @@ import (
 
 func TestDoctorAccountRouteFilteredByGlobalChain(t *testing.T) {
 	home := t.TempDir()
-	storeSnap(t, home, "p", udpNode("1", "hysteria2", nil), udpNode("2", "tuic", nil))
+	storeSnap(t, home, udpNode("1", "hysteria2", nil), udpNode("2", "tuic", nil))
 	account := config.Account{Login: "alice", Provider: "p", ExitCountry: "DE"}
 	d := &doctorContext{
 		home: home,
@@ -31,7 +31,7 @@ func TestDoctorAccountRouteFilteredByGlobalChain(t *testing.T) {
 
 func TestDoctorAccountRouteWithoutChainCountsUDPNodes(t *testing.T) {
 	home := t.TempDir()
-	storeSnap(t, home, "p", udpNode("1", "hysteria2", nil))
+	storeSnap(t, home, udpNode("1", "hysteria2", nil))
 	account := config.Account{Login: "alice", Provider: "p", ExitCountry: "DE"}
 	d := &doctorContext{
 		home: home,

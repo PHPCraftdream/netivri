@@ -190,9 +190,15 @@ output of the commands for the credentials they feed in.
   that dial UDP: hysteria, hysteria2, tuic, shadowquic and wireguard always;
   mieru with `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4`
   (the default is UDP); trusttunnel with `quic: true`; masque except
-  `network: h2`; ss with the kcptun plugin. A mixed route keeps its TCP nodes
+  `network: h2`; vmess with `network: mkcp` or `kcp`; vless with
+  `network: xhttp` and HTTP/3, used only when the TLS ALPN is exactly `h3`,
+  for the upload or the download transport; ss with exactly the kcptun plugin
+  (no other plugin). A mixed route keeps its TCP nodes
   and works; the command fails with `NO_NODES_FOR_COUNTRY` only when no usable
   node remains, the message explaining this, not a missing UDP capability.
+  `account show` marks a pair whose every node dials UDP behind the chain as
+  skipped with that reason; `doctor` counts only the nodes that remain and
+  mentions UDP only when filtering leaves the account with no usable nodes.
 - A default node together with a global post of several hops is refused.
 
 ## Tests
