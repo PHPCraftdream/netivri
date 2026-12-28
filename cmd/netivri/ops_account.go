@@ -12,7 +12,8 @@ import (
 type AccountAddOptions struct {
 	Login, Provider, Country, Clients, Exit string
 	PreSOCKS5, PostSOCKS5                   config.HopList
-	ExitGiven                               bool
+	Password                                string //nolint:gosec // G117: the --password flag value, held in memory only; the options are never encoded
+	ExitGiven, PasswordGiven                bool
 }
 type AccountAddResult struct {
 	Account  accountInfo
@@ -94,20 +95,27 @@ func accountAddWith(c *config.Config, o AccountAddOptions, save func() error, r 
 		}
 		clients = config.NormalizeAllowedClients(o.Clients)
 	}
+	stored := config.InitPlaceholder
+	if o.PasswordGiven {
+		var e error
+		if stored, e = givenPassword("account add", o.Password); e != nil {
+			return e
+		}
+	}
 	if a, _ := c.Account(o.Login); a != nil {
-		if a.ExitCountry == cc && a.Provider == prov && effectiveExit(a) == effectiveExit(&config.Account{Exit: exit}) && a.AllowedClients == clients && slices.Equal(a.PreSOCKS5, o.PreSOCKS5) && slices.Equal(a.PostSOCKS5, o.PostSOCKS5) {
+		if samePassword(a.Password, o) && a.ExitCountry == cc && a.Provider == prov && effectiveExit(a) == effectiveExit(&config.Account{Exit: exit}) && a.AllowedClients == clients && slices.Equal(a.PreSOCKS5, o.PreSOCKS5) && slices.Equal(a.PostSOCKS5, o.PostSOCKS5) {
 			r.Account, r.Existing = infoForAccount(c, a), true
 			if a.Exit == "direct" {
 				r.Hint = directExitHint
 			}
 			return nil
 		}
-		return &cli.Error{Code: "ACCOUNT_EXISTS", Message: "account already exists with a different provider, country, exit, clients rule or proxy hops", Exit: cli.ExitConflict}
+		return &cli.Error{Code: "ACCOUNT_EXISTS", Message: "account already exists with a different password, provider, country, exit, clients rule or proxy hops", Exit: cli.ExitConflict}
 	}
 	if c.Auth.Login == o.Login && c.Auth.Login != config.InitPlaceholder {
 		return &cli.Error{Code: "ACCOUNT_EXISTS", Message: "account already exists", Exit: cli.ExitConflict}
 	}
-	n := config.Account{Login: o.Login, Password: config.InitPlaceholder, Provider: prov, ExitCountry: cc, Exit: exit, AllowedClients: clients, PreSOCKS5: cloneHopList(o.PreSOCKS5), PostSOCKS5: cloneHopList(o.PostSOCKS5)}
+	n := config.Account{Login: o.Login, Password: stored, Provider: prov, ExitCountry: cc, Exit: exit, AllowedClients: clients, PreSOCKS5: cloneHopList(o.PreSOCKS5), PostSOCKS5: cloneHopList(o.PostSOCKS5)}
 	if e := validateAccountCandidate(c, map[int]config.Account{len(c.Accounts): n}); e != nil {
 		return e
 	}
@@ -259,6 +267,36 @@ func normalizeAccountField(c *config.Config, field, value string) (string, error
 	}
 	return value, nil
 }
+
+// givenPassword is what an account stores for a --password value of command.
+func givenPassword(command, password string) (string, error) {
+	switch {
+	case password == "":
+		return "", cli.Usage("%s: --password must not be empty; use --password init to let the first client set it", command)
+	case password == config.InitPlaceholder:
+		return config.InitPlaceholder, nil
+	case len(password) > auth.MaxPasswordLen:
+		return "", cli.Usage("%s: --password is longer than %d bytes", command, auth.MaxPasswordLen)
+	}
+	h, e := auth.Hash(password)
+	if e != nil {
+		return "", &cli.Error{Code: "INTERNAL", Message: "hash the password", Exit: cli.ExitInternal}
+	}
+	return h, nil
+}
+
+// samePassword reports whether a repeated add asks for the stored password.
+func samePassword(stored string, o AccountAddOptions) bool {
+	if !o.PasswordGiven {
+		return true
+	}
+	if o.Password == config.InitPlaceholder {
+		return stored == config.InitPlaceholder
+	}
+	ok, e := auth.VerifyHash(stored, o.Password)
+	return e == nil && ok
+}
+
 func AccountClone(home string, o AccountCloneOptions) (AccountCloneResult, error) {
 	c, e := loadConfig(home)
 	if e != nil {
@@ -285,19 +323,13 @@ func accountCloneWith(home string, c *config.Config, o AccountCloneOptions, save
 		mode = clonePasswordInit
 	}
 	if o.PasswordGiven {
-		switch {
-		case o.Password == "":
-			return AccountCloneResult{}, cli.Usage("account clone: --password must not be empty; use --password init to let the first client set it")
-		case o.Password == config.InitPlaceholder:
-			n.Password, mode = config.InitPlaceholder, clonePasswordInit
-		case len(o.Password) > auth.MaxPasswordLen:
-			return AccountCloneResult{}, cli.Usage("account clone: --password is longer than %d bytes", auth.MaxPasswordLen)
-		default:
-			h, e := auth.Hash(o.Password)
-			if e != nil {
-				return AccountCloneResult{}, &cli.Error{Code: "INTERNAL", Message: "hash the password", Exit: cli.ExitInternal}
-			}
-			n.Password, mode = h, clonePasswordNew
+		h, e := givenPassword("account clone", o.Password)
+		if e != nil {
+			return AccountCloneResult{}, e
+		}
+		n.Password, mode = h, clonePasswordNew
+		if h == config.InitPlaceholder {
+			mode = clonePasswordInit
 		}
 	}
 	if o.ClientsGiven {

@@ -47,7 +47,7 @@ var parityCatalog = []capability{
 	// Accounts
 	{ID: "account.list", CLI: []string{"account list"}, TUI: []string{"accounts/list"}},
 	{ID: "account.show", CLI: []string{"account show"}, TUI: []string{"accounts/route"}},
-	{ID: "account.add", CLI: []string{"account add", "account add --exit", "account add --provider", "account add --country", "account add --clients", "account add --pre-socks5", "account add --post-socks5"},
+	{ID: "account.add", CLI: []string{"account add", "account add --exit", "account add --provider", "account add --country", "account add --clients", "account add --pre-socks5", "account add --post-socks5", "account add --password"},
 		TUI: []string{"accounts/add"}},
 	{ID: "account.clone", CLI: []string{"account clone", "account clone --exit", "account clone --password", "account clone --provider", "account clone --country", "account clone --clients"},
 		TUI: []string{"accounts/clone"}},

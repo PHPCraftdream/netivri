@@ -74,11 +74,12 @@ func runAccount(args []string, stdout io.Writer) error {
 		pre := addRepeatedStringFlag(fs, "pre-socks5", "pre-hop proxy URL (repeat for each hop)")
 		post := addRepeatedStringFlag(fs, "post-socks5", "post-hop proxy URL (repeat for each hop)")
 		exitFlag := fs.String("exit", "", "account exit mode (route or direct)")
+		password := fs.String("password", "", "password of the account, or init")
 		pos, e := parseFlags(fs, rest)
 		if e != nil {
 			return usage("invalid flags")
 		}
-		preGiven, postGiven, exitModeGiven := false, false, false
+		preGiven, postGiven, exitModeGiven, passwordGiven := false, false, false, false
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "pre-socks5" {
 				preGiven = true
@@ -88,6 +89,9 @@ func runAccount(args []string, stdout io.Writer) error {
 			}
 			if f.Name == "exit" {
 				exitModeGiven = true
+			}
+			if f.Name == "password" {
+				passwordGiven = true
 			}
 		})
 		preList, err := parseHopListFlag(*pre, preGiven, "--pre-socks5")
@@ -101,7 +105,7 @@ func runAccount(args []string, stdout io.Writer) error {
 		if len(pos) != 1 {
 			return usage("requires LOGIN")
 		}
-		o := AccountAddOptions{Login: pos[0], Provider: *provider, Country: *country, Clients: *clients, PreSOCKS5: preList, PostSOCKS5: postList}
+		o := AccountAddOptions{Login: pos[0], Provider: *provider, Country: *country, Clients: *clients, PreSOCKS5: preList, PostSOCKS5: postList, Password: *password, PasswordGiven: passwordGiven}
 		if exitModeGiven {
 			o.Exit = *exitFlag
 		}
