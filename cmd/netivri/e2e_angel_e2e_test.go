@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -366,6 +367,15 @@ func TestE2EAngelForegroundRegisters(t *testing.T) {
 	}
 	if got := stderr.String(); got != "" {
 		t.Errorf("foreground stderr = %q, want empty", got)
+	}
+	raw, err := os.ReadFile(filepath.Join(h.dir, "run", "netivri.log"))
+	if err != nil {
+		t.Fatalf("a foreground run left no log: %v", err)
+	}
+	for _, want := range []string{fmt.Sprintf("start pid=%d ", pid), fmt.Sprintf("stop pid=%d reason=control", pid)} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("log lacks %q:\n%s", want, raw)
+		}
 	}
 }
 

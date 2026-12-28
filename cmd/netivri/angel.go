@@ -47,19 +47,22 @@ var (
 	}
 )
 
-// angelLogf returns the writer of one level of the angel log. It is used by
-// the angel child only, whose stderr is the append-only run/netivri.log
-// (`netivri logs` reads it). It never carries credentials or tokens.
+// angelLogf returns the writer of one level to stderr, which in the angel child
+// is the append-only run/netivri.log (`netivri logs` reads it).
 func angelLogf(level string) func(format string, args ...any) {
+	return func(format string, args ...any) { angelLogTo(os.Stderr, level)(format, args...) }
+}
+
+// angelLogTo returns the writer of one level of the angel log to w. It never
+// carries credentials or tokens.
+func angelLogTo(w io.Writer, level string) func(format string, args ...any) {
 	return func(format string, args ...any) {
 		line := angel.FormatLogLine(time.Now(), level, fmt.Sprintf(format, args...))
-		_, _ = io.WriteString(os.Stderr, line+"\n") //nolint:gosec // G705: plain-text angel log line on stderr, not an HTML sink
+		_, _ = io.WriteString(w, line+"\n") //nolint:gosec // G705: plain-text angel log line, not an HTML sink
 	}
 }
 
 var (
-	angelDebug = angelLogf(angel.LevelDebug)
-	angelInfo  = angelLogf(angel.LevelInfo)
 	angelWarn  = angelLogf(angel.LevelWarn)
 	angelError = angelLogf(angel.LevelError)
 )
@@ -88,13 +91,51 @@ func armCrashDump(home string, infof, errorf, warnf func(string, ...any)) func()
 	return dump.Close
 }
 
-// logStderrEnv, set to anything but "" or "0", makes `up --foreground` write
-// the angel log to stderr like the background angel writes its log file.
+// logStderrEnv, set to anything but "" or "0", makes `up --foreground` copy
+// the angel log to stderr.
 const logStderrEnv = "NETIVRI_LOG_STDERR"
 
 func foregroundLogRequested() bool {
 	v := os.Getenv(logStderrEnv)
 	return v != "" && v != "0"
+}
+
+// openAngelLog opens the angel log of home for appending.
+func openAngelLog(home string) (*os.File, error) {
+	if err := os.MkdirAll(angel.RunDir(home), 0o700); err != nil { //nolint:gosec // G703: the operator's state directory
+		return nil, err
+	}
+	return os.OpenFile(angel.LogPath(home), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G703: the operator's state directory
+}
+
+// logStartFailure keeps in the angel log why a run did not start or ended.
+func logStartFailure(home, what string, failure error) {
+	f, err := openAngelLog(home)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	angelLogTo(f, angel.LevelError)("%s: %s", what, mcpJackErrorText(failure))
+}
+
+// foregroundLog is where a foreground run writes the angel log: the log file of
+// home, as the background angel does, and stderr when asked for. A file that
+// cannot be opened is a warning, not a startup failure.
+func foregroundLog(home string) (io.Writer, func()) {
+	_ = angel.RotateLog(home, angel.MaxLogBytes) // best effort, as at a spawn
+	f, err := openAngelLog(home)
+	if err != nil {
+		angelWarn("the log file cannot be written: %v", err)
+		if foregroundLogRequested() {
+			return os.Stderr, func() {}
+		}
+		return io.Discard, func() {}
+	}
+	var w io.Writer = f
+	if foregroundLogRequested() {
+		w = io.MultiWriter(f, os.Stderr)
+	}
+	return w, func() { _ = f.Close() }
 }
 
 // angelProtocols are the protocols the mixed port speaks.

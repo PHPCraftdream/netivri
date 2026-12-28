@@ -435,8 +435,8 @@ func startUpCtx(ctx context.Context, t *testing.T, home string, args ...string) 
 	t.Helper()
 	full := append([]string{"up", "--foreground"}, args...)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), netivriBin, full...) //nolint:gosec // G204: args are test-fixed plus the caller's listed args, binary built by TestMain
-	// The angel log goes to stderr, so a failure report can show what the
-	// angel did (a foreground run has no log file).
+	// The angel log goes to stderr too, so a failure report can show what the
+	// angel did.
 	// GOTRACEBACK=all: a panic of the angel dumps every goroutine, not only the
 	// one that panicked, so the report of a failed test can name the cause.
 	cmd.Env = append(os.Environ(), "NETIVRI_HOME="+home, logStderrEnv+"=1", "GOTRACEBACK=all")

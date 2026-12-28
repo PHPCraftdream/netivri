@@ -37,8 +37,8 @@ Under the resolved home:
   `protocols`, `route`. The token is a secret: it never appears on stdout,
   stderr, errors, logs or test output.
 - `run/netivri.log` — angel log, append-only, `0600`. The detached child's
-  stdout/stderr are redirected here; the angel's own lines are logged only by
-  that child (foreground mode has no lifecycle stderr output). A line is
+  stdout/stderr are redirected here; a foreground run opens the file itself and
+  copies it to stderr only with `NETIVRI_LOG_STDERR`. A line is
   `<RFC3339 UTC> <LEVEL> <message>` with the level INFO, WARN or ERROR, one
   line per message; `netivri logs` reads it (also the lines of the older
   `netivri-daemon <date> <time> <message>` format, as INFO). Spawn moves the file
@@ -90,8 +90,7 @@ once-only shutdown callback runs. It then polls `Probe` (up to 15 s) until
 the state is gone. The angel stops the proxy listener, closes the tracked
 connections, gracefully shuts the control server down with a two-second
 context (forcing Close if shutdown fails), removes its state file only when
-still its own, and logs stop only in detached mode. Foreground mode emits no
-lifecycle stderr output.
+still its own, and logs the stop.
 
 ## Security notes
 

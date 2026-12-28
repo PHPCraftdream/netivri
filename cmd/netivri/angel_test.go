@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -588,6 +589,45 @@ func TestRunUpAngelControlTimeoutDoesNotSpawn(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Errorf("stdout must stay empty on failure, got %q", out.String())
+	}
+}
+
+// A foreground run writes the log file whether or not stderr is asked for, and
+// a file that cannot be opened does not stop it.
+func TestForegroundLog(t *testing.T) {
+	for _, stderr := range []string{"", "1"} {
+		t.Setenv(logStderrEnv, stderr)
+		home := t.TempDir()
+		w, closeLog := foregroundLog(home)
+		angelLogTo(w, angel.LevelInfo)("start %d", 7)
+		closeLog()
+		raw, err := os.ReadFile(filepath.Clean(angel.LogPath(home)))
+		if err != nil || !strings.HasSuffix(string(raw), "INFO start 7\n") {
+			t.Errorf("%s=%q: log = %q, %v", logStderrEnv, stderr, raw, err)
+		}
+	}
+	t.Setenv(logStderrEnv, "")
+	home := t.TempDir()
+	if err := os.WriteFile(angel.RunDir(home), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, closeLog := foregroundLog(home)
+	defer closeLog()
+	angelLogTo(w, angel.LevelInfo)("kept nowhere")
+}
+
+// What stops a foreground run before the proxy starts is in the log too.
+func TestForegroundStartFailureIsLogged(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(config.ConfigPath(home), []byte("listen.port: not-a-number\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runUp([]string{"--foreground", "--home", home}, io.Discard); err == nil {
+		t.Fatal("up succeeded with a broken configuration")
+	}
+	raw, err := os.ReadFile(filepath.Clean(angel.LogPath(home)))
+	if err != nil || !strings.Contains(string(raw), "ERROR start failed: ") {
+		t.Fatalf("log = %q, %v", raw, err)
 	}
 }
 
