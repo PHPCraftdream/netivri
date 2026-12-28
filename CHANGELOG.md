@@ -43,10 +43,12 @@ versions; every such change is listed here.
   filtering leaves the account with no usable nodes. `account set-country` and `account set-provider`
   validation now counts the global pre chain, so an account that only the
   global pre would strand is refused before anything is written.
-- On reload the warm-up probe schedule and node health transfer by
-  chain-specific health identity, not the shared node label: a chained
-  (pre-backed) member and an ordinary member carrying the same label keep
-  their own probe due times and liveness across the change.
+- On reload, ordinary routes with no effective pre retain their warm-up probe
+  schedules by node label even when post hops are added, replaced or removed,
+  avoiding an immediate extra probe. Pre-backed routes keep separate schedules
+  by their chain-specific health key; actual health stays with the health key
+  and is not transferred to a changed path. The retained schedules still wait
+  for the replacement warmer's ticker, which starts after its initial round.
 
 ## [0.2.0] - 2026-12-26
 

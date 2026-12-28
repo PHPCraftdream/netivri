@@ -142,7 +142,7 @@ func (i *Instance) reconfigureRouted(old *routingState, o Options) error {
 	old.warm.Close()
 	nameToLabel := memberNameLabels(plans)
 	nameToHealthKey := memberNameHealthKeys(plans)
-	backoff := reloadBackoff(old, nameToHealthKey)
+	backoff := reloadBackoff(old, nameToLabel, nameToHealthKey, chainedMembers(plans, o))
 
 	// The poller also feeds the nodes that only open connections still use;
 	// their records are made now, before the new groups read the table
@@ -622,14 +622,35 @@ func liveConnHealthKeys(source trackerSource, healthKeys, labels map[string]stri
 	return out
 }
 
-// reloadBackoff moves the old probe schedules into the new member names by the
-// stable health-key identity, so chained and ordinary carriers of one label keep their own due times.
-func reloadBackoff(old *routingState, nameToHealthKey map[string]string) map[string]probeSchedule {
-	return carryBackoff(old.warm.backoffByName(), old.memberHealthKeys, nameToHealthKey)
+// reloadBackoff moves the old probe schedules into the new member names: by
+// node label for ordinary members, by exact health key for chained ones.
+func reloadBackoff(old *routingState, nameToLabel, nameToHealthKey map[string]string, chained map[string]bool) map[string]probeSchedule {
+	if old.warm == nil {
+		return nil
+	}
+	oldKeys := scheduleKeys(old.memberLabels, old.memberHealthKeys, old.warm.options.Chain)
+	newKeys := scheduleKeys(nameToLabel, nameToHealthKey, func(name string) bool { return chained[name] })
+	return carryBackoff(old.warm.backoffByName(), oldKeys, newKeys)
+}
+
+// scheduleKeys keys each member name by its schedule key: the node label, or
+// the exact health key for a chained one; nil chain means plain.
+func scheduleKeys(labels, healthKeys map[string]string, chain func(string) bool) map[string]string {
+	keys := make(map[string]string, len(labels))
+	for name, label := range labels {
+		if chain != nil && chain(name) {
+			if key := healthKeys[name]; key != "" {
+				keys[name] = "chain:" + key
+			}
+			continue
+		}
+		keys[name] = "label:" + label
+	}
+	return keys
 }
 
 // carryBackoff moves the probe schedule of the old proxy names to the new
-// names of the same health-key identity. An identity probed under several
+// names of the same schedule key. A key probed under several
 // names keeps its longest backoff.
 func carryBackoff(old map[string]probeSchedule, oldKeys, newKeys map[string]string) map[string]probeSchedule {
 	byKey := make(map[string]probeSchedule, len(old))

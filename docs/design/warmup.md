@@ -463,9 +463,13 @@ result (internal proxy name, success, delay); a probe cut short by shutdown is
 neither counted nor reported. The results feed the sticky route groups and the
 statistics store (docs/design/node-stats.md).
 
-On reload, probe schedules and health follow the chain-specific health key,
-not the shared node label. A transferred `nextDue` is the earliest time a
-probe may run, not a scheduled wake-up.
+On reload, ordinary routes with no effective pre retain their probe schedules
+by node label: post hops added, replaced or removed do not force an immediate
+extra probe. Pre-backed routes keep their own schedules, keyed by the
+chain-specific health key, not the shared node label. Actual health (delay
+measurements, down state) also stays with the health key and is never moved to
+a changed path. As before, a transferred `nextDue` is the earliest time a probe
+may run, not a scheduled wake-up.
 
 The replacement warmer starts its periodic ticker after the initial round,
 including hop revival. For example, an ordinary carrier probed at 0 s and

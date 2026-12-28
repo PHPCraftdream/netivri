@@ -301,7 +301,7 @@ func reloadedSeedFixture(t *testing.T, now time.Time) reloadFixture {
 	return reloadFixture{
 		o:     o,
 		plans: newPlans,
-		seed:  reloadBackoff(old, memberNameHealthKeys(newPlans)),
+		seed:  reloadBackoff(old, memberNameLabels(newPlans), memberNameHealthKeys(newPlans), chainedMembers(newPlans, o)),
 	}
 }
 
@@ -326,6 +326,54 @@ func TestReloadBackoffKeepsChainedDueOffCarrier(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestReloadBackoffSeedsAcrossPostChanges(t *testing.T) {
+	const interval = 45 * time.Second
+	now := time.Unix(3000, 0)
+	old := &routingState{}
+	for gen, post := range []string{"", "socks5://post.example:1080", "http://post.example:8080", "none"} {
+		// A new route key each round, the label kept: only the post hop changes.
+		key := fmt.Sprintf("r%d", gen)
+		o := Options{
+			RouteNodes:   map[string][]map[string]any{key: {testNode("192.0.2.1")}},
+			NodeLabels:   map[string][]string{key: {"p/a"}},
+			AccountRoute: map[string]string{"a": key},
+		}
+		if post != "" {
+			o.RoutePost = map[string]string{key: post}
+		}
+		plans, err := buildRoutePlansGen(o, gen+1)
+		if err != nil || len(plans) != 1 {
+			t.Fatalf("buildRoutePlansGen gen %d: %v, %d plans", gen+1, err, len(plans))
+		}
+		chain := chainedMembers(plans, o)
+		seed := reloadBackoff(old, memberNameLabels(plans), memberNameHealthKeys(plans), chain)
+		if gen > 0 && len(seed) == 0 {
+			t.Fatalf("generation %d got no seed", gen+1)
+		}
+		w := &warmer{options: WarmOptions{ProbeInterval: interval, ProbeTimeout: time.Second, ProbeURL: "http://probe.invalid/"}, clock: testWarmClock{now: now.Add(time.Duration(gen) * time.Second)}}
+		w.options.Chain = func(name string) bool { return chain[name] }
+		for _, name := range plans[0].names {
+			w.proxies = append(w.proxies, testWarmProxy{name: name, typ: C.Socks5})
+		}
+		w.probe = func(context.Context, C.Proxy, string) (uint16, error) { return 9, nil }
+		w.backoff = seededBackoff(w.proxies, seed)
+		w.probeAll(context.Background())
+		if got := w.Stats().Probes; gen == 0 && got != 1 {
+			t.Fatalf("the first generation probed %d times, want 1", got)
+		} else if gen > 0 && got != 0 {
+			t.Fatalf("generation %d probed %d times before due, want 0", gen+1, got)
+		}
+		old = &routingState{warm: w, memberLabels: memberNameLabels(plans), memberHealthKeys: memberNameHealthKeys(plans)}
+	}
+	// The last generation is due at t+45 s: exactly one probe.
+	w := old.warm
+	w.clock = testWarmClock{now: now.Add(interval)}
+	w.probeAll(context.Background())
+	if got := w.Stats().Probes; got != 1 {
+		t.Fatalf("the replacement due at 45 s probed %d times, want 1", got)
 	}
 }
 

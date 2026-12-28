@@ -90,9 +90,13 @@ angel tells the statistics store about the nodes and calls
 
 1. The new member proxies are parsed and the new rules built; anything that
    fails here leaves the core as it was.
-2. The probes of the old routes stop. The health of every node label that
-   stays (measurements, down state, hedge budget) and its probe schedule are
-   copied to the new routes; nothing is announced for it, so a node that was
+2. The probes of the old routes stop. For ordinary routes with no effective
+   pre, only the probe schedules are copied by node label to the new routes,
+   so post hops added, replaced or removed do not cause an immediate extra
+   probe. On all routes, health (measurements, down state, hedge budget) is
+   retained only when the chain-specific health key is unchanged; it is never
+   copied by label and never transferred to a changed path. Nothing is
+   announced, so a node that was
    down is not logged as down a second time and keeps its lengthened probe
    interval, and a node that is up is not probed again before its interval
    is up. The site bindings are moved by label to the node's new
