@@ -95,22 +95,13 @@ func accountAddWith(c *config.Config, o AccountAddOptions, save func() error, r 
 		}
 		clients = config.NormalizeAllowedClients(o.Clients)
 	}
-	stored := config.InitPlaceholder
-	if o.PasswordGiven {
-		var e error
-		if stored, e = givenPassword("account add", o.Password); e != nil {
-			return e
-		}
+	stored, err := addedPassword(o)
+	if err != nil {
+		return err
 	}
 	if a, _ := c.Account(o.Login); a != nil {
-		if samePassword(a.Password, o) && a.ExitCountry == cc && a.Provider == prov && effectiveExit(a) == effectiveExit(&config.Account{Exit: exit}) && a.AllowedClients == clients && slices.Equal(a.PreSOCKS5, o.PreSOCKS5) && slices.Equal(a.PostSOCKS5, o.PostSOCKS5) {
-			r.Account, r.Existing = infoForAccount(c, a), true
-			if a.Exit == "direct" {
-				r.Hint = directExitHint
-			}
-			return nil
-		}
-		return &cli.Error{Code: "ACCOUNT_EXISTS", Message: "account already exists with a different password, provider, country, exit, clients rule or proxy hops", Exit: cli.ExitConflict}
+		want := config.Account{Provider: prov, ExitCountry: cc, Exit: exit, AllowedClients: clients, PreSOCKS5: o.PreSOCKS5, PostSOCKS5: o.PostSOCKS5}
+		return repeatedAdd(c, a, &want, o, r)
 	}
 	if c.Auth.Login == o.Login && c.Auth.Login != config.InitPlaceholder {
 		return &cli.Error{Code: "ACCOUNT_EXISTS", Message: "account already exists", Exit: cli.ExitConflict}
@@ -283,6 +274,30 @@ func givenPassword(command, password string) (string, error) {
 		return "", &cli.Error{Code: "INTERNAL", Message: "hash the password", Exit: cli.ExitInternal}
 	}
 	return h, nil
+}
+
+// addedPassword is what a new account of account add stores.
+func addedPassword(o AccountAddOptions) (string, error) {
+	if !o.PasswordGiven {
+		return config.InitPlaceholder, nil
+	}
+	return givenPassword("account add", o.Password)
+}
+
+// repeatedAdd answers an add of a login that exists: it succeeds only when it
+// asks for what is there.
+func repeatedAdd(c *config.Config, a, want *config.Account, o AccountAddOptions, r *AccountAddResult) error {
+	same := samePassword(a.Password, o) && a.ExitCountry == want.ExitCountry && a.Provider == want.Provider &&
+		effectiveExit(a) == effectiveExit(want) && a.AllowedClients == want.AllowedClients &&
+		slices.Equal(a.PreSOCKS5, want.PreSOCKS5) && slices.Equal(a.PostSOCKS5, want.PostSOCKS5)
+	if !same {
+		return &cli.Error{Code: "ACCOUNT_EXISTS", Message: "account already exists with a different password, provider, country, exit, clients rule or proxy hops", Exit: cli.ExitConflict}
+	}
+	r.Account, r.Existing = infoForAccount(c, a), true
+	if a.Exit == "direct" {
+		r.Hint = directExitHint
+	}
+	return nil
 }
 
 // samePassword reports whether a repeated add asks for the stored password.
