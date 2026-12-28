@@ -510,9 +510,17 @@ func runUp(args []string, stdout io.Writer) (failure error) {
 	}
 	if opts.HideWindow && opts.Handshake == "" {
 		hideOwnConsole()
+	}
+	// Why a run of the user's own (foreground, autostart) failed stays in the
+	// log; a spawned angel reports to its parent instead.
+	if opts.Handshake == "" && (opts.Foreground || opts.HideWindow) {
+		what := "start failed"
+		if opts.HideWindow {
+			what = "autostart"
+		}
 		defer func() {
 			if failure != nil {
-				logAutostartFailure(opts.Home, failure)
+				logStartFailure(opts.Home, what, failure)
 			}
 		}()
 	}
@@ -641,18 +649,16 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// Only the angel child has a log; a foreground run stays silent on stderr
-	// unless NETIVRI_LOG_STDERR is set.
-	logToStderr := opts.Handshake != "" || foregroundLogRequested()
-	leveled := func(write func(string, ...any)) func(string, ...any) {
-		return func(format string, args ...any) {
-			if logToStderr {
-				write(format, args...)
-			}
-		}
+	// The stderr of the angel child is its log file; a foreground run opens
+	// that file itself.
+	var out io.Writer = os.Stderr
+	if opts.Handshake == "" {
+		var closeLog func()
+		out, closeLog = foregroundLog(opts.Home)
+		defer closeLog()
 	}
-	logf, warnf, errorf := leveled(angelInfo), leveled(angelWarn), leveled(angelError)
-	debugf := leveled(angelDebug)
+	logf, warnf, errorf := angelLogTo(out, angel.LevelInfo), angelLogTo(out, angel.LevelWarn), angelLogTo(out, angel.LevelError)
+	debugf := angelLogTo(out, angel.LevelDebug)
 	store := openStats(opts.Home, pool.infos, warnf)
 	stopRequested := make(chan struct{})
 	requestStop := sync.OnceFunc(func() { close(stopRequested) })
@@ -664,9 +670,7 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 	}
 	// The store may be opened later by a reload, so ask the angel for it.
 	defer func() { closeStats(live.currentStore()) }()
-	if opts.Handshake != "" {
-		defer armCrashDump(opts.Home, logf, errorf, warnf)()
-	}
+	defer armCrashDump(opts.Home, logf, errorf, warnf)()
 
 	token, err := angel.NewToken()
 	if err != nil {
@@ -709,6 +713,8 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 		}
 		logf("%s", startMessage(st.PID, st.Listen, st.Route))
 	} else {
+		// Before the document: who waits for it may read the log at once.
+		logf("%s", startMessage(st.PID, st.Listen, st.Route))
 		cli.Success(stdout, map[string]any{
 			"angel":      "running",
 			"pid":        st.PID,

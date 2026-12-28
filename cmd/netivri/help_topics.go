@@ -273,7 +273,7 @@ var helpTopics = []helpTopic{
 		Flags: []helpFlag{
 			{"--port {N}", "Local port, default 7890. 0 takes any free port; the chosen address is in the output (listen)."},
 			{"--bind {ADDR}", "Address to listen on, default 127.0.0.1. Anything but loopback needs proxy authentication (an account, or auth.login and auth.password in config.ktav; an init password also needs auth.allow_init_remote: true), otherwise up fails with AUTH_REQUIRED."},
-			{"--foreground", "Run in this terminal until Ctrl+C or 'netivri down'. Prints one document when ready. Fails with ALREADY_RUNNING when an angel is running. Silent on stderr unless NETIVRI_LOG_STDERR=1, which writes the angel log there."},
+			{"--foreground", "Run in this terminal until Ctrl+C or 'netivri down'. Prints one document when ready. Fails with ALREADY_RUNNING when an angel is running. Writes run/netivri.log like the background angel; stderr stays silent unless NETIVRI_LOG_STDERR=1, which copies the log there."},
 			{"--home {DIR}", "State directory (see the global flags in 'netivri help')."},
 			{"--local", "Use ./.netivri in the current directory as the state directory, creating it; a separate angel with its own settings. A new directory has the default port 7890, so give it --port when another angel uses that."},
 		},

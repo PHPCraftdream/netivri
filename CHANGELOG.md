@@ -23,6 +23,10 @@ versions; every such change is listed here.
 
 ### Changed
 
+- `up --foreground` now writes `run/netivri.log` and keeps crash tracebacks as
+  the background angel does; before, such a run left no log at all, and
+  `netivri logs` showed only older runs. Why a foreground run did not start is
+  logged too. `NETIVRI_LOG_STDERR=1` still copies the log to stderr.
 - An account with neither a provider nor a country that has its own pre list
   now uses those proxies as its nodes, followed by the post hop: a chain made of
   proxies only, with the health checks and failover of any route. Before, such a

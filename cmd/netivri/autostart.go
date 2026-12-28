@@ -8,9 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/PHPCraftdream/netivri/internal/angel"
 	"github.com/PHPCraftdream/netivri/internal/autostart"
 	"github.com/PHPCraftdream/netivri/internal/cli"
 )
@@ -181,18 +179,4 @@ func samePath(a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
-}
-
-// logAutostartFailure keeps the reason of a failed start at logon, where nobody
-// reads the output, in the log of the state directory.
-func logAutostartFailure(home string, failure error) {
-	if err := os.MkdirAll(angel.RunDir(home), 0o700); err != nil {
-		return
-	}
-	f, err := os.OpenFile(angel.LogPath(home), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	defer func() { _ = f.Close() }()
-	_, _ = io.WriteString(f, angel.FormatLogLine(time.Now(), angel.LevelError, "autostart: "+mcpJackErrorText(failure))+"\n")
 }
