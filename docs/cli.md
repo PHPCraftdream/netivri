@@ -88,6 +88,7 @@ netivri node test [{NODE} | --all] [--exit] [--timeout {DURATION}]   (planned)
 netivri account add {ACCOUNT} [--exit {route|direct}]
 netivri account add {ACCOUNT} [--provider {SUBSCRIPTION}[,...]] [--country {COUNTRY}[,...]]
 netivri account add {ACCOUNT} [--clients {RULES}] [--pre-socks5 {URL|none} ...] [--post-socks5 {URL|none} ...]
+netivri account add {ACCOUNT} [--password {PASSWORD}|init]
 netivri account clone {SOURCE} {ACCOUNT} [--exit {route|direct}] [--password {PASSWORD}|init]
 netivri account clone {SOURCE} {ACCOUNT} [--provider {SUBSCRIPTION}[,...]] [--country {COUNTRY}[,...]] [--clients {RULES}]
 netivri account list

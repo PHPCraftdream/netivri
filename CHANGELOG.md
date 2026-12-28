@@ -10,6 +10,11 @@ versions; every such change is listed here.
 
 ### Added
 
+- `account add --password {PASSWORD}|init`, as `account clone` has: an account
+  is born with its password, its route and its proxies in one command.
+
+### Added
+
 - `netivri autostart enable|disable|status`: netivri starts when the user logs
   in (the Run key on Windows, a systemd user unit on Linux, a LaunchAgent on
   macOS), without administrator rights. The same in the Service tab of the shell
