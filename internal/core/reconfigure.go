@@ -142,9 +142,7 @@ func (i *Instance) reconfigureRouted(old *routingState, o Options) error {
 	old.warm.Close()
 	nameToLabel := memberNameLabels(plans)
 	nameToHealthKey := memberNameHealthKeys(plans)
-	// The probe schedule follows the node label, not its hop chain: a changed
-	// hop must not make every node of the route probe at once.
-	backoff := carryBackoff(old.warm.backoffByName(), old.memberLabels, nameToLabel)
+	backoff := reloadBackoff(old, nameToLabel, nameToHealthKey, chainedMembers(plans, o))
 
 	// The poller also feeds the nodes that only open connections still use;
 	// their records are made now, before the new groups read the table
@@ -387,6 +385,8 @@ func planProbeHooks(wo *WarmOptions, o Options, plans []routePlan, nameToLabel m
 	wo.onProbeGroup = probeGroupHealthHook(nameToHealthKey, health)
 	wo.Down = func(name string) bool { return health.downKey(nameToHealthKey[name]) }
 	wo.Idle = fallbackIdle(plans, health)
+	chain := chainedMembers(plans, o)
+	wo.Chain = func(name string) bool { return chain[name] }
 	keys := memberProbeKeys(plans, o)
 	wo.Same = func(name string) string { return keys[name] }
 }
@@ -598,9 +598,8 @@ func planLabels(plans []routePlan) []string {
 	return labels
 }
 
-// carryBackoff moves the probe schedule of the old proxy names to the new
-// names of the same node labels. A label that is a member of several routes
-// keeps its longest backoff.
+// liveConnHealthKeys keeps the health-key entries of labels whose proxy name
+// is still in the chain of an open connection.
 func liveConnHealthKeys(source trackerSource, healthKeys, labels map[string]string) map[string]string {
 	out := make(map[string]string)
 	legacyLabels := len(healthKeys) == 0
@@ -623,6 +622,36 @@ func liveConnHealthKeys(source trackerSource, healthKeys, labels map[string]stri
 	return out
 }
 
+// reloadBackoff moves the old probe schedules into the new member names: by
+// node label for ordinary members, by exact health key for chained ones.
+func reloadBackoff(old *routingState, nameToLabel, nameToHealthKey map[string]string, chained map[string]bool) map[string]probeSchedule {
+	if old.warm == nil {
+		return nil
+	}
+	oldKeys := scheduleKeys(old.memberLabels, old.memberHealthKeys, old.warm.options.Chain)
+	newKeys := scheduleKeys(nameToLabel, nameToHealthKey, func(name string) bool { return chained[name] })
+	return carryBackoff(old.warm.backoffByName(), oldKeys, newKeys)
+}
+
+// scheduleKeys keys each member name by its schedule key: the node label, or
+// the exact health key for a chained one; nil chain means plain.
+func scheduleKeys(labels, healthKeys map[string]string, chain func(string) bool) map[string]string {
+	keys := make(map[string]string, len(labels))
+	for name, label := range labels {
+		if chain != nil && chain(name) {
+			if key := healthKeys[name]; key != "" {
+				keys[name] = "chain:" + key
+			}
+			continue
+		}
+		keys[name] = "label:" + label
+	}
+	return keys
+}
+
+// carryBackoff moves the probe schedule of the old proxy names to the new
+// names of the same schedule key. A key probed under several
+// names keeps its longest backoff.
 func carryBackoff(old map[string]probeSchedule, oldKeys, newKeys map[string]string) map[string]probeSchedule {
 	byKey := make(map[string]probeSchedule, len(old))
 	for name, st := range old {

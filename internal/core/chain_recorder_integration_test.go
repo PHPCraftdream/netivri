@@ -18,11 +18,21 @@ import (
 type chainRecorder struct {
 	mu      sync.Mutex
 	targets []string
+	// refuse, when set, drops an accepted connection before the handshake:
+	// the dialer sees a dead hop. Nil for the default relaying behavior.
+	refuse func() bool
 }
 
 func startChainRecorder(t *testing.T) (*chainRecorder, string) {
 	t.Helper()
-	r := &chainRecorder{}
+	return startChainRecorderWithRefusal(t, nil)
+}
+
+// startChainRecorderWithRefusal sets the refusal hook before the accept
+// goroutine starts, so no connection can race its assignment.
+func startChainRecorderWithRefusal(t *testing.T, refuse func() bool) (*chainRecorder, string) {
+	t.Helper()
+	r := &chainRecorder{refuse: refuse}
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("chain recorder listen: %v", err)
@@ -46,6 +56,9 @@ func (r *chainRecorder) snapshot() []string {
 }
 func (r *chainRecorder) serve(c net.Conn) {
 	defer func() { _ = c.Close() }()
+	if r.refuse != nil && r.refuse() {
+		return
+	}
 	_ = c.SetDeadline(time.Now().Add(testTimeout))
 	h, ok := readN(c, 2)
 	if !ok || h[0] != 5 {

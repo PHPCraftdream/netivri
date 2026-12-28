@@ -244,7 +244,7 @@ func accountTargets(cfg *config.Config, spec string, all bool) ([]*config.Accoun
 // here starts; an account with neither provider nor country has no route and
 // always passes.
 func checkRoute(home string, cfg *config.Config, a config.Account) error {
-	probe := &config.Config{Subscriptions: cfg.Subscriptions, Accounts: []config.Account{a}}
+	probe := &config.Config{Subscriptions: cfg.Subscriptions, Chain: cfg.Chain, Accounts: []config.Account{a}}
 	_, err := accountRoutePool(home, probe)
 	var ce *cli.Error
 	if errors.As(err, &ce) && ce.Code == "NO_NODES_FOR_COUNTRY" {

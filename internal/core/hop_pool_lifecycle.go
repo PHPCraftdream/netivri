@@ -68,6 +68,7 @@ type hopPoolUse struct {
 	route         string
 	role          hopPoolRole
 	node          int
+	preBacked     bool
 	spec          *hopPoolSpec
 	pool          *pool.Pool
 	adapterName   string
@@ -77,11 +78,13 @@ type hopPoolUse struct {
 	direct        bool
 	nodeAddress   string
 	nodeProto     string
+	evidenceFor   time.Duration
 }
 type hopProbeTarget struct {
 	role          hopPoolRole
 	route         string
 	key           string
+	preBacked     bool
 	carrierMember member
 	carrier       *nodeHealth
 	direct        bool
@@ -90,6 +93,7 @@ type hopProbeTarget struct {
 	hopAddress    string
 	protocol      string
 	uri           string
+	evidenceFor   time.Duration
 }
 type hopPoolLifecycle struct {
 	mu            sync.Mutex
@@ -215,6 +219,18 @@ func planPool(o Options, plan routePlan, node int, role hopPoolRole) *hopPoolSpe
 	return newHopPoolSpec(role, o.nodePostPool(plan.key, node), plan.gen)
 }
 
+// chainedEvidenceWindow covers the slowest plain cadence (an idle node is
+// probed every idleProbeFactor intervals) plus trafficAliveFor slack, so a
+// pre-backed carrier is not declared stale between its own probes. A
+// configured interval of zero or less keeps the default one.
+func chainedEvidenceWindow(warm *WarmOptions) time.Duration {
+	interval := defaultProbeInterval
+	if warm != nil && warm.ProbeInterval > 0 {
+		interval = warm.ProbeInterval
+	}
+	return time.Duration(idleProbeFactor)*interval + trafficAliveFor
+}
+
 func (m *hopPoolLifecycle) prepareUses(o Options, plans []routePlan, proxies map[string]C.Proxy, health *healthTable) []*hopPoolUse {
 	var uses []*hopPoolUse
 	for _, plan := range plans {
@@ -248,15 +264,22 @@ func (m *hopPoolLifecycle) prepareUses(o Options, plans []routePlan, proxies map
 					nodeAddress, nodeProto = plan.hops[node].node.addr, plan.hops[node].node.proto
 				}
 				baseName := memberProxyName(plan.gen, plan.index, node)
+				preBacked := role == preHopPool ||
+					len(o.nodePrePool(plan.key, node)) > 0 || proxyAsNode(o.RouteNodes[plan.key][node])
 				var carrierMember member
 				if role == postHopPool {
 					carrierMember = proxies[baseName]
 				}
 				logical := hopPoolLogicalKey{role: role, route: plan.key, node: node}
+				evidenceFor := time.Duration(0)
+				if preBacked {
+					evidenceFor = chainedEvidenceWindow(o.Warm)
+				}
 				uses = append(uses, &hopPoolUse{
 					logical: logical, route: plan.key, role: role, node: node, spec: spec,
-					adapterName: adapterName, members: members, carrier: carrier,
+					adapterName: adapterName, members: members, carrier: carrier, preBacked: preBacked,
 					carrierMember: carrierMember, nodeAddress: nodeAddress, nodeProto: nodeProto,
+					evidenceFor: evidenceFor,
 				})
 			}
 		}
@@ -316,8 +339,8 @@ func (m *hopPoolLifecycle) installGen(o Options, plans []routePlan, proxies map[
 				hopAddr = hopAddress(use.spec.uris[index])
 			}
 			targets[use.pool][key] = append(targets[use.pool][key], hopProbeTarget{
-				role: use.role, route: use.route, key: key, carrierMember: use.carrierMember, carrier: use.carrier,
-				direct: use.direct, nodeAddress: use.nodeAddress, nodeProtocol: use.nodeProto,
+				role: use.role, route: use.route, key: key, preBacked: use.preBacked, carrierMember: use.carrierMember, carrier: use.carrier,
+				direct: use.direct, nodeAddress: use.nodeAddress, nodeProtocol: use.nodeProto, evidenceFor: use.evidenceFor,
 				hopAddress: hopAddr, protocol: use.specProtocol(index), uri: use.spec.uris[index],
 			})
 		}
@@ -340,6 +363,8 @@ func (m *hopPoolLifecycle) installGen(o Options, plans []routePlan, proxies map[
 		pa := newHopPoolAdapter(use.adapterName, postHopPool, use.spec, p, binder, use.carrier, m.now)
 		for _, hop := range pa.hops {
 			hop.nodeAddress, hop.directCarrier, hop.carrierMember = use.nodeAddress, use.direct, use.carrierMember
+			hop.preBacked = use.preBacked
+			hop.evidenceFor = use.evidenceFor
 		}
 		pa.mutate = func(key string, change func()) { m.mutate(p, postHopPool, use.route, key, change) }
 		updated[use.adapterName] = adapter.NewProxy(pa)
@@ -665,6 +690,13 @@ func (m *hopPoolLifecycle) newReviver(options WarmOptions) (*hoprevive.Reviver, 
 		targets[p] = copyKeyed
 	}
 	m.mu.Unlock()
+	anyChained := false
+	for _, use := range uses {
+		if use.role == preHopPool || use.preBacked {
+			anyChained = true
+			break
+		}
+	}
 	registrations := make([]hoprevive.Registration, 0, len(m.pools))
 	seen := make(map[*pool.Pool]bool)
 	for _, use := range uses {
@@ -705,7 +737,19 @@ func (m *hopPoolLifecycle) newReviver(options WarmOptions) (*hoprevive.Reviver, 
 			Mutate: func(key string, change func()) { m.mutate(p, role, route, key, change) },
 		})
 	}
-	return hoprevive.New(registrations, hoprevive.Options{Interval: options.ProbeInterval, Timeout: options.ProbeTimeout, Concurrency: options.ProbeConcurrency, Clock: hopReviveClock{now: m.now}})
+	return hoprevive.New(registrations, hoprevive.Options{Interval: options.ProbeInterval, Timeout: revivalBudget(options.ProbeTimeout, anyChained), Concurrency: options.ProbeConcurrency, Clock: hopReviveClock{now: m.now}})
+}
+
+// revivalBudget gives a chained pool (pre, or post behind one) the full 20s
+// probe lease; post-only keeps its configured timeout.
+func revivalBudget(configured time.Duration, chained bool) time.Duration {
+	if chained && configured < 20*time.Second {
+		configured = 20 * time.Second
+	}
+	if configured <= 0 || configured > 20*time.Second {
+		configured = 20 * time.Second
+	}
+	return configured
 }
 
 func (m *hopPoolLifecycle) isAtCapacity() bool {
@@ -741,7 +785,7 @@ func (p lifecyclePoolProber) Probe(ctx context.Context, hop hopdial.Hop) pool.Pr
 	if !ok {
 		return pool.ProbeInconclusive
 	}
-	if target.role == postHopPool && !target.direct && !recentNodeEvidence(target.carrier, p.lifecycle.now()) {
+	if target.role == postHopPool && !target.direct && !recentNodeEvidenceFor(target.carrier, p.lifecycle.now(), target.evidenceFor) {
 		return pool.ProbeInconclusive
 	}
 	address := target.nodeAddress
@@ -754,11 +798,7 @@ func (p lifecyclePoolProber) Probe(ctx context.Context, hop hopdial.Hop) pool.Pr
 	if validateNativeAddress(address) != nil {
 		return pool.ProbeInconclusive
 	}
-	timeout := p.options.ProbeTimeout
-	if timeout <= 0 || timeout > 20*time.Second {
-		timeout = 20 * time.Second
-	}
-	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	probeCtx, cancel := context.WithTimeout(ctx, revivalBudget(p.options.ProbeTimeout, target.role == preHopPool || target.preBacked))
 	defer cancel()
 	if probeCtx.Err() != nil {
 		return pool.ProbeInconclusive
@@ -768,7 +808,7 @@ func (p lifecyclePoolProber) Probe(ctx context.Context, hop hopdial.Hop) pool.Pr
 	if ctx.Err() != nil || probeCtx.Err() != nil || p.lifecycle.now().Before(started) || p.lifecycle.isAtCapacity() {
 		return pool.ProbeInconclusive
 	}
-	if target.role == postHopPool && !target.direct && !recentNodeEvidence(target.carrier, p.lifecycle.now()) {
+	if target.role == postHopPool && !target.direct && !recentNodeEvidenceFor(target.carrier, p.lifecycle.now(), target.evidenceFor) {
 		return pool.ProbeInconclusive
 	}
 	return outcome
@@ -779,7 +819,7 @@ func nativeProbeHop(target hopProbeTarget, now func() time.Time) (*mihomoPoolHop
 	if err != nil {
 		return nil, false
 	}
-	return &mihomoPoolHop{key: target.key, role: target.role, address: target.hopAddress, protocol: target.protocol, proxyConfig: config, carrier: target.carrier, carrierMember: target.carrierMember, directCarrier: target.direct, nodeAddress: target.nodeAddress, now: now}, true
+	return &mihomoPoolHop{key: target.key, role: target.role, preBacked: target.preBacked, address: target.hopAddress, protocol: target.protocol, proxyConfig: config, carrier: target.carrier, carrierMember: target.carrierMember, directCarrier: target.direct, nodeAddress: target.nodeAddress, evidenceFor: target.evidenceFor, now: now}, true
 }
 
 func probeURLAddress(raw string) (string, bool) {
@@ -821,7 +861,7 @@ func availableProbeTarget(targets []hopProbeTarget, now time.Time) (hopProbeTarg
 		if target.direct {
 			return target, true
 		}
-		if target.nodeAddress == "" || !recentNodeEvidence(target.carrier, now) {
+		if target.nodeAddress == "" || !recentNodeEvidenceFor(target.carrier, now, target.evidenceFor) {
 			continue
 		}
 		if target.role == preHopPool || target.role == postHopPool && target.carrierMember != nil {

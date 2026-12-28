@@ -118,7 +118,7 @@ periodic probing.
 |---|---|---|---|
 | vless/vmess/trojan, `network: tcp` (+tls/reality/vision) | TCP + TLS/REALITY + header; vision (`xtls-rprx-vision`, `transport/vless/vless.go:15`; flow truncated to 16 chars, `vless.go:462-466`) adds padding | none in adapter; raw TCP pool possible via dialer hook (§1.1a) | `vless.go:340,352,258-262,306` |
 | vless/vmess/trojan, `network: grpc` (gun) | first dial: TCP + TLS + h2 | `gun.Client` pools h2 transports; later dials reuse them; h2 ping keep-alive via `ping-interval` | `transport/gun/gun.go:398` (`NewClient`), `gun.go:410` (`Dial`), `gun.go:427` (`getTransport`); ping wired at `gun.go:310` (`HTTP2Config.SendPingTimeout`); options `GrpcOptions` `adapter/outbound/vmess.go:156-163` |
-| vless `network: xhttp` | per XMUX policy | `xhttp.Client` reuse (XMUX): `max-concurrency`, `h-keep-alive-period`, … (runtime idle semantics **unverified**, lives in `transport/xhttp`) | `XHTTPReuseSettings` `vless.go:131-139`; client created `vless.go:911` (`NewVless`) |
+| vless `network: xhttp` | per XMUX policy | `xhttp.Client` reuse (XMUX): `max-concurrency`, `h-keep-alive-period`, … (runtime idle semantics **unverified**, lives in `transport/xhttp`). Per-direction transport: HTTP/3 only when the TLS ALPN is exactly `h3` (a single `alpn` entry), decided independently for the upload and the download transport (`xhttp/client.go` `NewTransport`, `vless.go` `XHTTPOpts.ALPN` vs `DownloadSettings.ALPN`) | `XHTTPReuseSettings` `vless.go:131-139`; client created `vless.go:911` (`NewVless`) |
 | vless/vmess `network: ws` / `h2` | per dial (TLS + upgrade / TLS + h2) | none | `Vless.StreamConnContext` ws/h2 cases (`vless.go:155ff`, h2 at `vless.go:242-253`) |
 | sing-mux (`smux`) | smux/yamux/h2mux protocol, needs **server support** | `mux.Client` keeps pooled sessions; `offer` reuses a session that `CanTakeNewRequest` | `SingMux` `adapter/outbound/singmux.go` (`SingMuxOption` at `singmux.go:23`, `NewSingMux` at `singmux.go:94`); pooling `sing-mux/client.go:29` (`connections` list) and `client.go:150` (`offer`) |
 | hysteria2 | first dial: QUIC handshake + auth | sing-quic `Client` caches one `clientQUICConnection` and reuses it while `active()`; later dials open cheap streams | `Hysteria2.DialContext` `adapter/outbound/hysteria2.go:92`; reuse in `sing-quic/hysteria2/client.go:206-222`; keep-alive: **unknown** (see §2.3) |
@@ -452,12 +452,31 @@ the `alive`/`total`/`probes`/`probe_failures` summary).
 A round probes its nodes concurrently, at most `ProbeConcurrency` at a time
 (default 24). A fallback node without traffic is probed every fourth interval
 and members that are one node share one probe, see docs/design/node-stats.md.
+A member behind a proxy chain (an effective pre hop pool or a proxy standing
+for the node, `WarmOptions.Chain`) is probed every third interval while it
+answers, and its probe and confirm timeouts never go below 20 seconds; a
+failing member keeps the usual interval, so connection failover is immediate.
 A node that failed twice in a row is skipped in the following
 rounds, one more round after each further failure up to three, and is probed
 every round again after one success. `WarmOptions.OnProbe` receives every
 result (internal proxy name, success, delay); a probe cut short by shutdown is
 neither counted nor reported. The results feed the sticky route groups and the
 statistics store (docs/design/node-stats.md).
+
+On reload, ordinary routes with no effective pre retain their probe schedules
+by node label: post hops added, replaced or removed do not force an immediate
+extra probe. Pre-backed routes keep their own schedules, keyed by the
+chain-specific health key, not the shared node label. Actual health (delay
+measurements, down state) also stays with the health key and is never moved to
+a changed path. As before, a transferred `nextDue` is the earliest time a probe
+may run, not a scheduled wake-up.
+
+The replacement warmer starts its periodic ticker after the initial round,
+including hop revival. For example, an ordinary carrier probed at 0 s and
+reloaded at 30 s is due at 45 s but may not be probed until 75 s or later.
+Slow initial probes extend that delay. Without fresh traffic, its evidence
+expires at 60 s, temporarily suppressing post-hop failure attribution and
+revival.
 
 With `PoolSize > 0` and a node, the optional pool installs a proxy adapter for
 `netivri-node`, preserving other proxies and providers. It parks raw TCP

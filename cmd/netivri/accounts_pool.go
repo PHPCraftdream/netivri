@@ -19,6 +19,8 @@ import (
 	"github.com/PHPCraftdream/netivri/internal/core"
 	"github.com/PHPCraftdream/netivri/internal/stats"
 	"github.com/PHPCraftdream/netivri/internal/subscription"
+	"github.com/metacubex/mihomo/adapter/outbound"
+	"github.com/metacubex/mihomo/common/structure"
 )
 
 // routeLists returns the canonical provider and country lists of an account:
@@ -346,9 +348,17 @@ func buildAccountRoutePoolHopsWithValidation(accounts []config.Account, snapshot
 			}
 			continue
 		}
-		fillDemandNodes(&pool, infoSeen, d, snapshots, hops, allProviders)
+		skipped := fillDemandNodes(&pool, infoSeen, d, snapshots, hops, allProviders)
 		if len(pool.nodes[d.key]) == 0 {
-			return routePool{}, noNodesError(d.providers, d.countries)
+			err := noNodesError(d.providers, d.countries)
+			if skipped {
+				// Every node dialed UDP and was dropped for the pre chain.
+				var ce *cli.Error
+				if errors.As(err, &ce) {
+					ce.Message += "; " + udpPreChainReason
+				}
+			}
+			return routePool{}, err
 		}
 	}
 	return pool, nil
@@ -527,7 +537,7 @@ func sortPoolNodes(nodes []routePoolNode) {
 
 // fillDemandNodes adds the nodes of route d to pool: country by country, then
 // tier by tier, where a tier is the non-empty provider group of one country.
-func fillDemandNodes(pool *routePool, infoSeen map[string]bool, d routeDemand, snapshots map[string]*subscription.Snapshot, hops providerHops, allProviders []string) {
+func fillDemandNodes(pool *routePool, infoSeen map[string]bool, d routeDemand, snapshots map[string]*subscription.Snapshot, hops providerHops, allProviders []string) (skipped bool) {
 	groups := demandGroups(d, allProviders)
 	countries := d.countries
 	if len(countries) == 0 {
@@ -546,12 +556,188 @@ func fillDemandNodes(pool *routePool, infoSeen map[string]bool, d routeDemand, s
 				continue
 			}
 			sortPoolNodes(nodes)
+			added := 0
 			for _, n := range nodes {
+				// A UDP-dialing node cannot sit behind a chain hop, which is
+				// always TCP (socks5/http/https); skip it.
+				if udpNodeBehindPre(d, hops, n) {
+					skipped = true
+					continue
+				}
 				addRouteNode(pool, infoSeen, d, hops, tier, n)
+				added++
 			}
-			tier++
+			// Skip a tier when every node of the group was dropped, so the
+			// remaining tiers match what show prints.
+			if added > 0 {
+				tier++
+			}
 		}
 	}
+	return skipped
+}
+
+// udpNodeTypes always dial the node server over UDP (QUIC or WireGuard),
+// verified in third_party/mihomo adapter/outbound.
+var udpNodeTypes = map[string]bool{
+	"hysteria": true, "hysteria2": true, "tuic": true,
+	"shadowquic": true, "wireguard": true,
+}
+
+// optString reads one raw option key: the exact key wins, else one
+// case-insensitive pass (all keys are single words).
+func optString(raw map[string]any, key string) string {
+	if v, ok := raw[key]; ok {
+		s, _ := v.(string)
+		return s
+	}
+	for k, v := range raw {
+		if strings.EqualFold(k, key) {
+			s, _ := v.(string)
+			return s
+		}
+	}
+	return ""
+}
+
+// proxyDecoder decodes raw vendor options into proxy-tagged structs.
+func proxyDecoder() *structure.Decoder {
+	return structure.NewDecoder(structure.Option{TagName: "proxy", WeaklyTypedInput: true, KeyReplacer: structure.DefaultKeyReplacer})
+}
+
+// h3OnlyALPN reports the vendor's h3 pick: exactly one ALPN entry, literal h3.
+func h3OnlyALPN(alpn []string) bool {
+	return len(alpn) == 1 && alpn[0] == "h3"
+}
+
+// vlessDialOptions mirrors only the vless fields the h3 decision reads; the
+// decoder ignores every other key.
+type vlessDialOptions struct {
+	Network       string                     `proxy:"network,omitempty"`
+	TLS           bool                       `proxy:"tls,omitempty"`
+	ALPN          []string                   `proxy:"alpn,omitempty"`
+	XHTTPOpts     outbound.XHTTPOptions      `proxy:"xhttp-opts,omitempty"`
+	ShadowTLSOpts *outbound.ShadowTLSOptions `proxy:"shadow-tls-opts,omitempty"`
+	RestlsOpts    *outbound.RestlsOptions    `proxy:"restls-opts,omitempty"`
+	JLSOpts       *outbound.JLSOptions       `proxy:"jls-opts,omitempty"`
+	RealityOpts   *outbound.RealityOptions   `proxy:"reality-opts,omitempty"`
+}
+
+// securityConfigured checks the vendor Parse empty predicates purely: any
+// configured mode forbids xhttp HTTP/3; ds fields override, absent inherit.
+func securityConfigured(o vlessDialOptions, ds *outbound.XHTTPDownloadSettings) bool {
+	shadowTLS, restls, jls, reality := o.ShadowTLSOpts, o.RestlsOpts, o.JLSOpts, o.RealityOpts
+	if ds != nil {
+		if ds.ShadowTLSOpts != nil {
+			shadowTLS = ds.ShadowTLSOpts
+		}
+		if ds.RestlsOpts != nil {
+			restls = ds.RestlsOpts
+		}
+		if ds.JLSOpts != nil {
+			jls = ds.JLSOpts
+		}
+		if ds.RealityOpts != nil {
+			reality = ds.RealityOpts
+		}
+	}
+	if shadowTLS != nil && (shadowTLS.Password != "" || shadowTLS.Version != 0) {
+		return true
+	}
+	if restls != nil && (restls.Password != "" || restls.VersionHint != "" || restls.RestlsScript != "") {
+		return true
+	}
+	if jls != nil && (jls.Username != "" || jls.Password != "") {
+		return true
+	}
+	return reality != nil && reality.PublicKey != ""
+}
+
+// vlessUDPDial reports whether a vless node dials over xhttp HTTP/3.
+func vlessUDPDial(raw map[string]any) bool {
+	var o vlessDialOptions
+	if proxyDecoder().Decode(raw, &o) != nil {
+		return false
+	}
+	if o.Network != "xhttp" {
+		return false
+	}
+	if h3OnlyALPN(o.ALPN) && o.TLS && !securityConfigured(o, nil) {
+		return true
+	}
+	ds := o.XHTTPOpts.DownloadSettings
+	if ds == nil {
+		return false
+	}
+	// The vendor rejects download-settings together with mode "stream-one".
+	if o.XHTTPOpts.Mode == "stream-one" {
+		return false
+	}
+	tls := o.TLS
+	if ds.TLS != nil {
+		tls = *ds.TLS
+	}
+	alpn := o.ALPN
+	if ds.ALPN != nil {
+		alpn = *ds.ALPN
+	}
+	return h3OnlyALPN(alpn) && tls && !securityConfigured(o, ds)
+}
+
+// nodeUDPDial reports whether a node dials the node server over UDP, reading
+// only the fields its type needs (vless via vlessUDPDial).
+func nodeUDPDial(raw map[string]any) bool {
+	typ := strings.ToLower(optString(raw, "type"))
+	if udpNodeTypes[typ] {
+		return true
+	}
+	switch typ {
+	case "mieru":
+		return strings.EqualFold(optString(raw, "transport"), "udp")
+	case "openvpn":
+		// normalizeProto: ""/udp/udp4 are UDP; tcp/tcp4 are TCP.
+		switch strings.ToLower(strings.TrimSpace(optString(raw, "proto"))) {
+		case "", "udp", "udp4":
+			return true
+		}
+		return false
+	case "trusttunnel":
+		// quic=true dials QUIC (UDP); the default transport is TCP.
+		var o struct {
+			QUIC bool `proxy:"quic,omitempty"`
+		}
+		if proxyDecoder().Decode(raw, &o) != nil {
+			return false
+		}
+		return o.QUIC
+	case "masque":
+		// Exact vendor literal h2 tunnels over TCP; anything else is QUIC.
+		return optString(raw, "network") != "h2"
+	case "ss":
+		// Exact vendor value (kcptun.Mode), case-sensitive.
+		return optString(raw, "plugin") == "kcptun"
+	case "vmess":
+		// Exact vendor literals: kcp/mkcp dial "udp" then mkcp.Dial.
+		switch optString(raw, "network") {
+		case "kcp", "mkcp":
+			return true
+		}
+		return false
+	case "vless":
+		return vlessUDPDial(raw)
+	}
+	return false
+}
+
+// udpNodeBehindPre reports whether node n of route d dials UDP behind an
+// effective pre chain: chain hops are TCP-only, so the node is unreachable.
+// The hops are checked first, so a no-pre route never decodes a node.
+func udpNodeBehindPre(d routeDemand, hops providerHops, n routePoolNode) bool {
+	pre, _ := nodeHops(d, hops, n.provider)
+	if len(pre) == 0 || isNoneHops(pre) {
+		return false
+	}
+	return nodeUDPDial(n.raw)
 }
 
 // addRouteNode appends node n to route d at tier, with its hops when the route

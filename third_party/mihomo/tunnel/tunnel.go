@@ -1,4 +1,4 @@
-// Modified by the netivri authors: Proxies reads the proxy map under configMux, so a dialer-proxy lookup does not race with UpdateProxies.
+// Modified by the netivri authors: Proxies reads the proxy map under configMux, so a dialer-proxy lookup does not race with UpdateProxies; the TCP dial timeout of handleTCPConn extends to netivriDialTimeout so a chained pre hop can answer.
 
 package tunnel
 
@@ -575,7 +575,7 @@ func handleTCPConn(connCtx C.ConnContext) {
 	var peekBytes []byte
 	var peekLen int
 
-	ctx, cancel := context.WithTimeout(context.Background(), C.DefaultTCPTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), netivriDialTimeout(proxy))
 	defer cancel()
 	remoteConn, err := retry(ctx, func(ctx context.Context) (remoteConn C.Conn, err error) {
 		remoteConn, err = proxy.DialContext(ctx, dialMetadata)

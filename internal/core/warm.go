@@ -35,6 +35,16 @@ const (
 	// idleProbeFactor is how many probe intervals an idle node waits between
 	// two successful probes, see WarmOptions.Idle.
 	idleProbeFactor = 4
+
+	// chainProbeFactor is how many probe intervals a member behind a proxy
+	// chain (a pre hop, a listener account, a proxy-only node) waits between
+	// two successful probes, see WarmOptions.Chain. A failing probe keeps the
+	// usual interval, so connection failover is never delayed by this.
+	chainProbeFactor = 3
+
+	// chainedProbeMinTimeout is the least probe and confirm timeout of a
+	// chained member: a probe through a chain of hops is slower.
+	chainedProbeMinTimeout = 20 * time.Second
 )
 
 // WarmOptions configures periodic node probes and the optional raw TCP pool.
@@ -76,6 +86,12 @@ type WarmOptions struct {
 	// after a probe that succeeded, and at the usual interval while its probes
 	// fail. Start sets it from the route plans.
 	Idle func(name string) bool
+	// Chain, when set, reports whether the node behind an internal proxy name
+	// is reached through a proxy chain: a pre hop, a listener account or a
+	// proxy-only node. Such a member is probed every chainProbeFactor
+	// intervals after a probe that succeeded, and at the usual interval while
+	// its probes fail. Start and Reconfigure set it from the route plans.
+	Chain func(name string) bool
 	// Same, when set, gives a key to a probed proxy name: names with the same
 	// key are one node reached the same way (the same server and settings from
 	// two providers, or one node of two accounts), so a round probes one of them
@@ -496,16 +512,28 @@ func (w *warmer) probeOne(parent context.Context, p C.Proxy) {
 	}
 }
 
+// probeTimeouts gives the probe and confirm timeouts of a member; a chained
+// member never gets less than chainedProbeMinTimeout for either.
+func (w *warmer) probeTimeouts(name string) (probe, confirm time.Duration) {
+	probe, confirm = w.options.ProbeTimeout, w.options.ConfirmTimeout
+	if w.options.Chain != nil && w.options.Chain(name) {
+		probe = max(probe, chainedProbeMinTimeout)
+		confirm = max(confirm, chainedProbeMinTimeout)
+	}
+	return
+}
+
 // measure runs one probe, with its confirming probe when that is on. ok is
 // false when shutdown interrupted it, which says nothing about the node.
 func (w *warmer) measure(parent context.Context, p C.Proxy) (measured time.Duration, ok bool, err error) {
-	ctx, cancel := context.WithTimeout(parent, w.options.ProbeTimeout)
+	probeTimeout, confirmTimeout := w.probeTimeouts(p.Name())
+	ctx, cancel := context.WithTimeout(parent, probeTimeout)
 	delay, err := w.probe(ctx, p, w.options.ProbeURL)
 	cancel()
 	if err != nil && w.options.ConfirmProbe && parent.Err() == nil {
 		// One failure may be the target and not the node: try another
 		// target, with more time, before the node is blamed.
-		ctx, cancel = context.WithTimeout(parent, w.options.ConfirmTimeout)
+		ctx, cancel = context.WithTimeout(parent, confirmTimeout)
 		delay, err = w.probe(ctx, p, w.options.ConfirmURL)
 		cancel()
 	}
@@ -531,6 +559,8 @@ func (w *warmer) record(p C.Proxy, index int, measured time.Duration, err error)
 	var next probeSchedule
 	if err == nil && w.options.Idle != nil && w.options.Idle(p.Name()) {
 		next.nextDue = now.Add(idleProbeFactor*w.options.ProbeInterval - w.options.ProbeInterval/2)
+	} else if err == nil && w.options.Chain != nil && w.options.Chain(p.Name()) {
+		next.nextDue = now.Add(chainProbeFactor*w.options.ProbeInterval - w.options.ProbeInterval/2)
 	}
 	w.mu.Lock()
 	w.stats.LastProbe = now

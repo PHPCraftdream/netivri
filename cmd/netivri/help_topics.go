@@ -843,8 +843,9 @@ var helpTopics = []helpTopic{
 			"Per node the command shows its label ({PROVIDER}/{NODE_ID}), its display name when the subscription " +
 			"gives one, provider, country and tier index and, " +
 			"when the angel runs, live data: alive or down with the last probe delay, and the account's live " +
-			"connections through the node. A (country, provider) pair without nodes is listed as a skipped tier " +
-			"with a reason and does not consume a tier index, so the indexes match the order the angel actually " +
+			"connections through the node. Like the route pool, a node that dials UDP behind the account's " +
+			"effective pre chain (account, provider or global) is dropped: a pair left without nodes is listed as a skipped tier " +
+			"with a reason (every node dials UDP, which cannot pass the TCP-only pre proxy chain) and does not consume a tier index, so the indexes match the order the angel actually " +
 			"tries.\n\n" +
 			"Without a running angel the static part is still shown and live is false (the live fields are null). " +
 			"Direct accounts report exit direct and have no node tiers. " +
@@ -887,7 +888,9 @@ var helpTopics = []helpTopic{
 			"account, for example alice; several logins are separated by commas, with no spaces, and --all means every " +
 			"account.\n\n" +
 			"Before anything is written, every account is checked against the stored nodes of its own subscription (of " +
-			"all subscriptions when it has none): when it would be left without a node in the new country, nothing is " +
+			"all subscriptions when it has none), with the account's effective pre chain (account, provider or " +
+			"global) applied: nodes that dial UDP behind the TCP-only chain do not count. When it would be left " +
+			"without a usable node in the new country, nothing is " +
 			"changed for any account and the command ends with NO_NODES_FOR_COUNTRY, naming the account. See what a " +
 			"subscription offers with 'netivri sub countries'. An account whose value does not change is not checked. " +
 			"A running angel applies the change within a few seconds.\n\n" +
@@ -1179,7 +1182,10 @@ var helpTopics = []helpTopic{
 			"runs, whether the configured port is free; fail when its core is down), subscriptions (every configured " +
 			"subscription has a stored snapshot no older than twice fetch.update_interval, skipped " +
 			"when the interval is off, and every account names configured subscriptions only), one " +
-			"check per account (its route has stored nodes and, with a running angel, a live node " +
+			"check per account (its route has usable stored nodes; nodes that dial UDP behind an " +
+			"effective pre chain, account, provider or global, do not count as in 'account show', " +
+			"and UDP is named only when filtering leaves the account with no usable nodes; " +
+			"with a running angel, a live node " +
 			"in the first tier that has nodes; without an angel the stored nodes are counted and " +
 			"the liveness part is a warn) and log (no WARN or ERROR entries in the last hour of " +
 			"the angel log; reports of nodes going down (bursts and flapping nodes included) are only counted, since the account " +
@@ -1547,7 +1553,7 @@ var helpTopics = []helpTopic{
 			"fallback. Direct accounts have no node tiers; `account show` reports effective pre_socks5 with source " +
 			"`direct`, value `[\"none\"]`, and own value null. The post proxy is the hop after netivri's exit.\n\n" +
 			"The pool supports at most 16 hops per side. " +
-			"Each URL requires a host and port. Each ordered pre/post list is a set of alternatives per side; weighted hop health selects one live proxy per side per connection, not serial hops. Empty lists inherit; none disables a side, and status shows redacted effective lists. Three hard failures, or five soft failures without a success, quarantine a hop for 30 seconds with doubling backoff to 600 seconds; probes test recovery. A hop that does not get as far as sending the target within 3 seconds fails and another hop is tried; a post hop that refuses the password before the target was sent is retried on another hop. Host names may contain _; write international names in punycode (xn--). All-down pools still try candidates and never bypass a post proxy. Post hops bind per login and registrable site domain for 24 hours by default. Separate `{HOME}/run/hops-pre.health` and `{HOME}/run/hops-post.health` files persist lowercase 64-hex SHA-256 keys, never URLs. Logs omit URLs: quarantine/re-trip is WARN, recovery INFO, and a rate-limited all-down warning says `all N hops are down, trying them anyway`. Connections without a login share one anonymous site binding namespace. A multi-entry global post is also a pool for connections without an account (the default route and legacy auth); the default route has no pre side. See 'netivri help config' and account/provider set-socks5 topics.\n\n" +
+			"Each URL requires a host and port. Each ordered pre/post list is a set of alternatives per side; weighted hop health selects one live proxy per side per connection, not serial hops. Empty lists inherit; none disables a side, and status shows redacted effective lists. Three hard failures, or five soft failures without a success, quarantine a hop for 30 seconds with doubling backoff to 600 seconds; probes test recovery. A hop that does not get as far as sending the target within 3 seconds (15 for a pre hop, clamped to the time the connection has left) fails and another hop is tried; a post hop that refuses the password before the target was sent is retried on another hop. A route that chains pre hops allows 25 seconds for the outer TCP dial, and nodes behind a chain are probed with at least a 20-second timeout every third round while they answer. A route with an effective pre chain skips nodes that dial UDP (hysteria, hysteria2, tuic, shadowquic and wireguard always; mieru with transport UDP; openvpn with proto absent, udp or udp4; trusttunnel with quic true; masque except network h2; vmess with network mkcp or kcp; vless with network xhttp and HTTP/3, used only when the TLS ALPN is exactly h3, for the upload or the download transport; ss with exactly the kcptun plugin), because a chain hop is TCP-only; a mixed route keeps its TCP nodes, and the command fails with NO_NODES_FOR_COUNTRY only when no usable node remains, the message saying so and not a missing UDP capability. Host names may contain _; write international names in punycode (xn--). All-down pools still try candidates and never bypass a post proxy. Post hops bind per login and registrable site domain for 24 hours by default. Separate `{HOME}/run/hops-pre.health` and `{HOME}/run/hops-post.health` files persist lowercase 64-hex SHA-256 keys, never URLs. Logs omit URLs: quarantine/re-trip is WARN, recovery INFO, and a rate-limited all-down warning says `all N hops are down, trying them anyway`. Connections without a login share one anonymous site binding namespace. A multi-entry global post is also a pool for connections without an account (the default route and legacy auth); the default route has no pre side. See 'netivri help config' and account/provider set-socks5 topics.\n\n" +
 			"A * in the country list stands for every country the list does not name, nodes of an unknown country " +
 			"included, at its place in the order: DE,* tries Germany first, then everything else; * alone is any " +
 			"country. Quote it in shells that expand globs (--country '*').\n\n" +
@@ -1579,7 +1585,9 @@ var helpTopics = []helpTopic{
 			"selects. Once a node is down, new connections skip it and existing bindings to it re-bind to the " +
 			"next up node or tier; the node comes back as soon as a probe or a dial succeeds. A down node is " +
 			"probed with growing pauses: the probe interval doubles twice (base, 2x, 4x) and then caps. A fallback node that carries no traffic " +
-			"is probed every 3 minutes while it answers, and a server that two providers list identically is probed once.\n\n" +
+			"is probed every 3 minutes while it answers, and a server that two providers list identically is probed once. " +
+			"A node behind a proxy chain (a pre hop or a proxy standing for the node) is probed every third round while it answers, " +
+			"with at least a 20-second probe and confirm timeout; a failing node keeps the usual interval, so connection failover is unchanged.\n\n" +
 			"An account is created with the password placeholder init: the first client that authenticates with " +
 			"that login claims it, and the angel stores the argon2id hash of the password it sent. A client from " +
 			"an address the allowed_clients rules refuse is turned away before the password is checked, so a " +

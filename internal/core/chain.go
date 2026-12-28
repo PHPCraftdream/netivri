@@ -30,8 +30,19 @@ func explicitNoChain(m map[string]string, key string) bool {
 	return ok && isNoChain(v)
 }
 
+// proxyAsNodeKey marks a mapping from ProxyMapping as a chain proxy standing
+// for a node (see proxyAsNode).
+const proxyAsNodeKey = "netivri-proxy-as-node"
+
 // ProxyMapping renders a proxy URI, as a chain hop takes it, as a node mapping.
-func ProxyMapping(uri string) (map[string]any, error) { return chainProxy(uri, "") }
+func ProxyMapping(uri string) (map[string]any, error) {
+	m, err := chainProxy(uri, "")
+	if err != nil {
+		return nil, err
+	}
+	m[proxyAsNodeKey] = true
+	return m, nil
+}
 
 // chainProxy parses an effective chain hop URI (socks5://, http:// for an HTTP
 // CONNECT proxy, https:// for one reached over TLS) and renders its Mihomo

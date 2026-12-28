@@ -24,6 +24,40 @@ versions; every such change is listed here.
   pre list was ignored. The global `chain.pre_socks5` still does not apply to
   such accounts, and an explicit `exit direct` account still rejects one.
 
+### Changed
+
+- The pooled hop negotiation budget now depends on the role: a pre hop gets 15
+  seconds to reach the target request (connect, TLS, SOCKS5 negotiation); hops
+  without a pre and post hops keep the 3-second budget. Both are clamped to the
+  time the connection has left. Separately, a route that chains pre hops
+  (including a proxy-only route) gets a 25-second outer TCP dial budget;
+  other routes keep the previous 5 seconds. Nodes behind a chain are probed
+  with at least a 20-second probe and confirm timeout and, while they answer,
+  every third probe round (idle nodes still every fourth); failing probes keep
+  the usual interval, so connection failover is unchanged.
+- A route with an effective pre chain skips nodes that dial UDP: hysteria,
+  hysteria2, tuic, shadowquic and wireguard always; mieru with
+  `transport: UDP`; openvpn with `proto` absent, `udp` or `udp4` (the default
+  is UDP); trusttunnel with `quic: true`; masque except `network: h2`; vmess
+  with `network: mkcp` or `kcp`; vless with `network: xhttp` and HTTP/3, used
+  only when the TLS ALPN is exactly `h3`, for the upload or the download
+  transport; ss with exactly the kcptun plugin (no other plugin) — because a
+  chain hop is TCP-only. A mixed route keeps its
+  TCP nodes and works; the command fails with `NO_NODES_FOR_COUNTRY` only when
+  no usable node remains, and its message says the nodes dial UDP, not that a
+  UDP capability is missing. `account show` marks a country/provider pair
+  whose every node dials UDP behind the chain as skipped with that reason;
+  `doctor` counts only the nodes that remain and mentions UDP only when
+  filtering leaves the account with no usable nodes. `account set-country` and `account set-provider`
+  validation now counts the global pre chain, so an account that only the
+  global pre would strand is refused before anything is written.
+- On reload, ordinary routes with no effective pre retain their warm-up probe
+  schedules by node label even when post hops are added, replaced or removed,
+  avoiding an immediate extra probe. Pre-backed routes keep separate schedules
+  by their chain-specific health key; actual health stays with the health key
+  and is not transferred to a changed path. The retained schedules still wait
+  for the replacement warmer's ticker, which starts after its initial round.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added
