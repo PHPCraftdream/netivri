@@ -1351,7 +1351,7 @@ var helpTopics = []helpTopic{
 		Examples: []helpExample{
 			{"Register a key made on the client", "netivri mcp-jack import laptop --public laptop.public.json"},
 			{"Register a key given as text", "netivri mcp-jack import laptop --public-key 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
-			{"Turn the server on for it as well", "netivri mcp-jack import phone --public-key 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo --enable --url http://192.0.2.10:7895/mcp-jack"},
+			{"Turn the server on for it as well", "netivri mcp-jack import phone --enable --public phone.json --url http://192.0.2.10:7895/mcp-jack"},
 		},
 		Errors: []helpError{
 			herr("USAGE", cli.ExitUsage, "not exactly one of --public and --public-key"),

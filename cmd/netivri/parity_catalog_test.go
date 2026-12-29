@@ -88,7 +88,7 @@ var parityCatalog = []capability{
 	{ID: "service.autostart", CLI: []string{"autostart enable", "autostart disable", "autostart status"}, TUI: []string{"service/autostart"}},
 	{ID: "service.doctor", CLI: []string{"doctor"}, TUI: []string{"service/checks"}},
 	{ID: "mcp-jack.add", CLI: []string{"mcp-jack add", "mcp-jack add --out", "mcp-jack add --url"}, TUI: []string{"service/mcp-jack-add"}},
-	{ID: "mcp-jack.import", CLI: []string{"mcp-jack import", "mcp-jack import --public", "mcp-jack import --public-key", "mcp-jack import --url"}, TUI: []string{"service/mcp-jack-import"}},
+	{ID: "mcp-jack.import", CLI: []string{"mcp-jack import", "mcp-jack import --public", "mcp-jack import --public-key", "mcp-jack import --url", "mcp-jack import --enable"}, TUI: []string{"service/mcp-jack-import"}},
 	{ID: "mcp-jack.remove", CLI: []string{"mcp-jack rm"}, TUI: []string{"service/mcp-jack-remove"}},
 	{ID: "service.logs", CLI: []string{"logs", "logs --follow", "logs --level", "logs --since", "logs --tail"},
 		TUI: []string{"logs/list", "logs/follow", "logs/level", "logs/since", "logs/tail", "logs/search"}},
