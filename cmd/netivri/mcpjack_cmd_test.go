@@ -129,6 +129,51 @@ func TestMCPJackStatusAsksTheRunningAngel(t *testing.T) {
 	}
 }
 
+func TestMCPJackImportTurnsTheServerOn(t *testing.T) {
+	stubAngelStatus(t, angel.Status{}, angel.ErrNotRunning)
+	for name, c := range map[string]struct {
+		url, answered, bind string
+		port                float64
+	}{
+		"no address": {"", "http://127.0.0.1:7895/mcp-jack", "127.0.0.1", 7895},
+		"network":    {"http://192.0.2.10:9000/mcp-jack", "http://192.0.2.10:9000/mcp-jack", "0.0.0.0", 9000},
+		"a name":     {"http://example.org/mcp-jack", "http://example.org/mcp-jack", "0.0.0.0", 80},
+		"IPv6":       {"http://[2001:db8::1]:9000/mcp-jack", "http://[2001:db8::1]:9000/mcp-jack", "::", 9000},
+		"loopback":   {"http://127.0.0.1:9000/mcp-jack", "http://127.0.0.1:9000/mcp-jack", "127.0.0.1", 9000},
+		"behind TLS": {"https://example.org/mcp-jack", "https://example.org/mcp-jack", "127.0.0.1", 7895},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			args := []string{"mcp-jack", "import", "phone", "--public", publicKeyFile(t), "--enable", "--home", home}
+			if c.url != "" {
+				args = append(args, "--url", c.url)
+			}
+			if got := configData(t, args...); got["url"] != c.answered || got["encryption"] != "required" {
+				t.Fatalf("import = %v", got)
+			}
+			status := configData(t, "mcp-jack", "status", "--home", home)
+			if status["enabled"] != true || status["bind"] != c.bind || status["port"] != c.port ||
+				status["access"] != "configure" || status["users"] != 1.0 {
+				t.Fatalf("status = %v", status)
+			}
+		})
+	}
+}
+
+func TestMCPJackImportKeepsAServerThatIsOn(t *testing.T) {
+	stubAngelStatus(t, angel.Status{}, angel.ErrNotRunning)
+	home := t.TempDir()
+	configData(t, "config", "set", "mcp-jack.port", "7000", "--home", home)
+	configData(t, "mcp-jack", "import", "phone", "--public", publicKeyFile(t), "--enable", "--url", "http://192.0.2.10:9000/mcp-jack", "--home", home)
+	status := configData(t, "mcp-jack", "status", "--home", home)
+	if status["bind"] != "127.0.0.1" || status["port"] != 7000.0 || status["access"] != "read" {
+		t.Fatalf("status = %v", status)
+	}
+	if _, err := configDispatch(t, "mcp-jack", "import", "phone", "--public", publicKeyFile(t), "--home", t.TempDir()); err == nil {
+		t.Fatal("without --enable a server that is off needs an address")
+	}
+}
+
 func TestMCPJackCommandErrors(t *testing.T) {
 	stubAngelStatus(t, angel.Status{}, angel.ErrNotRunning)
 	home := t.TempDir()
@@ -304,7 +349,7 @@ func TestMCPJackServerKeyIsNoUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = McpJackUserImport(home, "self", "", identity.PublicKey, "http://127.0.0.1:1/mcp-jack")
+	_, err = McpJackUserImport(home, "self", "", identity.PublicKey, "http://127.0.0.1:1/mcp-jack", false)
 	var ce *cli.Error
 	if !errors.As(err, &ce) || ce.Code != "MCP_JACK_USER_EXISTS" {
 		t.Fatalf("err = %v", err)

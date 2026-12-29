@@ -1090,7 +1090,7 @@ Errors: `USAGE` (exit 2), `AUTH_REQUIRED` (2), `AUTOSTART_UNSUPPORTED` (1),
 ```
 netivri mcp-jack status
 netivri mcp-jack add {NAME} --out {FILE} [--url {URL}]
-netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}]
+netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}] [--enable]
 netivri mcp-jack list
 netivri mcp-jack rm {NAME}
 ```
@@ -1112,7 +1112,11 @@ is the setup guide: server, key, client and the tools of every level.
   client will use; without it this machine at `mcp-jack.port`.
 - `mcp-jack import` lists the key of a client that made its own: from its public
   key file (`--public`) or given as text (`--public-key`, unpadded base64url).
-  Exactly one of the two.
+  Exactly one of the two. `--enable` also turns the server on when it is off, in
+  the same write: `mcp-jack.access` becomes `configure` and `mcp-jack.bind` and
+  `mcp-jack.port` follow `--url` (a loopback address: this machine only; any
+  other: every address; `https` or `.onion`, or no `--url`: 127.0.0.1:7895). A
+  server that is on keeps its settings.
 - `mcp-jack add` and `mcp-jack import` answer with `user` (`name`, `kid`, `public_key`), `url`,
   `encryption`, `server_public_key`, `server_kid`, `audience` and, for `add`,
   `credential` (the path of the file; its contents are never printed).

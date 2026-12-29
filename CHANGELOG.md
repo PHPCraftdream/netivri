@@ -8,13 +8,17 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
+- `mcp-jack import --enable` also turns the mcp-jack server on when it is off:
+  one command and no edited configuration.
+- The mcp-jack server on a network address answers under any host name, so a DNS
+  name or a router may lead to it, and on a loopback address under the name of
+  an onion service. Calls are signed and encrypted as before.
 - `account add --password {PASSWORD}|init`, as `account clone` has: an account
   is born with its password, its route and its proxies in one command.
-
-### Added
-
 - `netivri autostart enable|disable|status`: netivri starts when the user logs
   in (the Run key on Windows, a systemd user unit on Linux, a LaunchAgent on
   macOS), without administrator rights. The same in the Service tab of the shell
@@ -32,9 +36,6 @@ versions; every such change is listed here.
   proxies only, with the health checks and failover of any route. Before, such a
   pre list was ignored. The global `chain.pre_socks5` still does not apply to
   such accounts, and an explicit `exit direct` account still rejects one.
-
-### Changed
-
 - The pooled hop negotiation budget now depends on the role: a pre hop gets 15
   seconds to reach the target request (connect, TLS, SOCKS5 negotiation); hops
   without a pre and post hops keep the 3-second budget. Both are clamped to the

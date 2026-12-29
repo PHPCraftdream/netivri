@@ -304,7 +304,10 @@ func TestHostGuard(t *testing.T) {
 		{"127.0.0.1", "localhost", "null", true, 403},
 		{"127.0.0.1", "localhost", "://bad", true, 403},
 		{"0.0.0.0", "192.0.2.10:7895", "", false, 200},
-		{"0.0.0.0", "example.org", "", false, 403},
+		{"0.0.0.0", "example.org", "", false, 200},
+		{"127.0.0.1", strings.Repeat("a", 56) + ".onion", "", true, 200},
+		{"127.0.0.1", "short.onion", "", true, 403},
+		{"127.0.0.1", strings.Repeat("a", 56) + ".onion.example.org", "", true, 403},
 		{"0.0.0.0", "0.0.0.0", "http://0.0.0.0", false, 403},
 		{"192.0.2.10", "192.0.2.10:7895", "http://192.0.2.10", false, 200},
 	} {

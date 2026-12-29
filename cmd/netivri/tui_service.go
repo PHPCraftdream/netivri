@@ -85,7 +85,11 @@ func newServiceScreen(home string, env tui.Env) tui.Screen {
 	s := &serviceScreen{home: home, env: env, theme: theme, list: l, selected: "angel",
 		probe: ServiceProbe, start: ServiceStart, stop: ServiceStop, doctor: ServiceChecks,
 		autostartRead: ServiceAutostartState, autostartSet: ServiceAutostart,
-		mcpJackRead: readMCPJackView, mcpJackAdd: McpJackUserAdd, mcpJackImport: McpJackUserImport, mcpJackRemove: McpJackUserRemove}
+		mcpJackRead: readMCPJackView, mcpJackAdd: McpJackUserAdd,
+		mcpJackImport: func(home, name, file, publicKey, url string) (McpJackUserResult, error) {
+			return McpJackUserImport(home, name, file, publicKey, url, false)
+		},
+		mcpJackRemove: McpJackUserRemove}
 	s.workspace = tui.NewWorkspace(l, s.buildCard("angel"))
 	s.workspace.SetTheme(theme)
 	s.syncRows()
