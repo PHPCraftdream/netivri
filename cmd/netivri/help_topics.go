@@ -1340,16 +1340,18 @@ var helpTopics = []helpTopic{
 		Name:        "mcp-jack import",
 		Group:       groupRemote,
 		Summary:     "Register the public key of a client",
-		Usage:       []string{"netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}]"},
+		Usage:       []string{"netivri mcp-jack import {NAME} {--public {FILE} | --public-key {KEY}} [--url {URL}] [--enable]"},
 		Description: "Lists in mcp-jack.users of config.ktav a key that the client made itself (for example with 'ssjack jack keygen' or 'jack keygen user'), so the private key never leaves it. The result names the address, the audience and the public key of the server to configure in the client. The same entry can be written into config.ktav by hand.",
 		Flags: []helpFlag{
 			{"--public {FILE}", "Public key file of the client; this or --public-key."},
 			{"--public-key {KEY}", "The public key itself, unpadded base64url; this or --public."},
 			{"--url {URL}", "Address the client connects to. Default: this machine at mcp-jack.port."},
+			{"--enable", "Turn the server on if it is off, with access configure and listening where --url leads. A server that is on keeps its settings."},
 		},
 		Examples: []helpExample{
 			{"Register a key made on the client", "netivri mcp-jack import laptop --public laptop.public.json"},
 			{"Register a key given as text", "netivri mcp-jack import laptop --public-key 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
+			{"Turn the server on for it as well", "netivri mcp-jack import phone --enable --public phone.json --url http://192.0.2.10:7895/mcp-jack"},
 		},
 		Errors: []helpError{
 			herr("USAGE", cli.ExitUsage, "not exactly one of --public and --public-key"),

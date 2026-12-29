@@ -2,10 +2,13 @@ package main
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	jack "github.com/PHPCraftdream/mcp-jack"
 
@@ -127,7 +130,7 @@ func McpJackUserAdd(home, name, out, endpoint string) (McpJackUserResult, error)
 	if err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
 	}
-	result, err := mcpJackRegister(store, home, config.MCPJackUser{Name: name, PublicKey: publicKey}, endpoint)
+	result, err := mcpJackRegister(store, home, config.MCPJackUser{Name: name, PublicKey: publicKey}, endpoint, false)
 	if err != nil {
 		_ = os.Remove(path) // the server would not know the key
 		return McpJackUserResult{}, err
@@ -137,8 +140,15 @@ func McpJackUserAdd(home, name, out, endpoint string) (McpJackUserResult, error)
 }
 
 // McpJackUserImport lists a key whose owner keeps the private half: publicKey
-// itself, or else the one in the file public.
-func McpJackUserImport(home, name, public, publicKey, endpoint string) (McpJackUserResult, error) {
+// itself, or else the one in the file public. With enable a server that is off
+// is turned on for clients of endpoint, in the same write.
+func McpJackUserImport(home, name, public, publicKey, endpoint string, enable bool) (McpJackUserResult, error) {
+	if enable && endpoint == "" {
+		var err error
+		if endpoint, err = mcpJackEndpointToEnable(home); err != nil {
+			return McpJackUserResult{}, err
+		}
+	}
 	endpoint, err := mcpJackEndpointFor(home, endpoint)
 	if err != nil {
 		return McpJackUserResult{}, err
@@ -162,7 +172,7 @@ func McpJackUserImport(home, name, public, publicKey, endpoint string) (McpJackU
 	if _, err := store.ServerKey(); err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
 	}
-	return mcpJackRegister(store, home, config.MCPJackUser{Name: name, PublicKey: publicKey}, endpoint)
+	return mcpJackRegister(store, home, config.MCPJackUser{Name: name, PublicKey: publicKey}, endpoint, enable)
 }
 
 // McpJackUserRemove takes a user out; its next request is refused.
@@ -207,8 +217,9 @@ func mcpJackNameFree(home, name string) error {
 	return nil
 }
 
-// mcpJackRegister adds user to mcp-jack.users of config.ktav.
-func mcpJackRegister(store *mcpjackauth.Store, home string, user config.MCPJackUser, endpoint string) (McpJackUserResult, error) {
+// mcpJackRegister adds user to mcp-jack.users of config.ktav and, with enable,
+// turns on a server that is off.
+func mcpJackRegister(store *mcpjackauth.Store, home string, user config.MCPJackUser, endpoint string, enable bool) (McpJackUserResult, error) {
 	added, err := mcpjackauth.UserOf(user)
 	if err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
@@ -227,6 +238,12 @@ func mcpJackRegister(store *mcpjackauth.Store, home string, user config.MCPJackU
 		return McpJackUserResult{}, errMCPJackUserExists("this key is already registered")
 	}
 	settings.Users = append(settings.Users, user)
+	if enable && !settings.Enabled() {
+		if settings.Bind, settings.Port, err = mcpJackListenFor(endpoint); err != nil {
+			return McpJackUserResult{}, err
+		}
+		settings.Access = config.MCPJackConfigure
+	}
 	cfg.SetMCPJackSettings(settings)
 	if err := config.Save(config.ConfigPath(home), cfg); err != nil {
 		return McpJackUserResult{}, mcpJackError(err)
@@ -235,6 +252,53 @@ func mcpJackRegister(store *mcpjackauth.Store, home string, user config.MCPJackU
 		User: added, URL: endpoint, Encryption: mcpJackEncryption,
 		ServerPublicKey: identity.PublicKey, ServerKID: identity.KID, Audience: mcpjackauth.Audience,
 	}, nil
+}
+
+// mcpJackDefaultPort is where the server listens when nothing says otherwise.
+const mcpJackDefaultPort = 7895
+
+// mcpJackEndpointToEnable is the address of this machine once the server is on.
+func mcpJackEndpointToEnable(home string) (string, error) {
+	cfg, err := loadConfig(home)
+	if err != nil {
+		return "", err
+	}
+	settings := cfg.MCPJackSettings()
+	if !settings.Enabled() {
+		settings = config.MCPJack{Port: mcpJackDefaultPort}
+	}
+	return settings.Endpoint(), nil
+}
+
+// mcpJackListenFor tells where to listen for clients of endpoint, which
+// mcpJackEndpointFor has checked. An onion service or a TLS proxy runs beside
+// netivri and leads to the default address.
+func mcpJackListenFor(endpoint string) (bind string, port int, err error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", 0, cli.Usage("mcp-jack: invalid --url")
+	}
+	host := u.Hostname()
+	if u.Scheme == "https" || strings.HasSuffix(strings.ToLower(host), ".onion") {
+		return "", mcpJackDefaultPort, nil
+	}
+	port = 80
+	if text := u.Port(); text != "" {
+		if port, err = strconv.Atoi(text); err != nil || port < 1 || port > 65535 {
+			return "", 0, cli.Usage("mcp-jack: --url has no usable port")
+		}
+	}
+	ip := net.ParseIP(host)
+	switch {
+	case strings.EqualFold(host, "localhost"):
+		return "", port, nil
+	case ip != nil && ip.IsLoopback():
+		return ip.String(), port, nil
+	case ip != nil && ip.To4() == nil:
+		return "::", port, nil
+	}
+	// The public address may belong to a router in front of this machine.
+	return "0.0.0.0", port, nil
 }
 
 // mcpJackEndpointFor checks the address a client will use, or takes the one of

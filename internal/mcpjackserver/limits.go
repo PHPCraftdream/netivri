@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -79,9 +80,13 @@ func admission(nonces *jackserver.NonceStore, perSource bool, next http.Handler)
 	})
 }
 
+var onionName = regexp.MustCompile(`(?i)^[a-z2-7]{56}\.onion$`)
+
 // hostGuard refuses requests a web page can drive (DNS rebinding) before any
-// signature is checked: the Host must name this machine or, on a network
-// address, be an IP address, and a present Origin must be local.
+// signature is checked: on a loopback address the Host must name this machine
+// or be an onion service, which no web page can point at a local port, and a
+// present Origin must be local. A network address goes by any name (DNS, a
+// router); every call is signed and encrypted there too.
 func hostGuard(bind string, loopback bool, next http.Handler) http.Handler {
 	local := func(name string) bool {
 		if strings.EqualFold(name, "localhost") || strings.EqualFold(name, bind) {
@@ -93,7 +98,7 @@ func hostGuard(bind string, loopback bool, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := hostname(r.Host) // never X-Forwarded-Host
-		if !local(host) && (loopback || net.ParseIP(host) == nil) {
+		if loopback && !local(host) && !onionName.MatchString(host) {
 			http.Error(w, "untrusted host", http.StatusForbidden)
 			return
 		}

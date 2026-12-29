@@ -23,6 +23,7 @@ func runMCPJack(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("mcp-jack "+sub, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var out, public, publicKey, endpoint string
+	var enable bool
 	switch sub {
 	case "add":
 		fs.StringVar(&out, "out", "", "file to write the client credential to")
@@ -31,6 +32,7 @@ func runMCPJack(args []string, stdout io.Writer) error {
 		fs.StringVar(&public, "public", "", "public key file of the client")
 		fs.StringVar(&publicKey, "public-key", "", "public key of the client")
 		fs.StringVar(&endpoint, "url", "", "address the client connects to")
+		fs.BoolVar(&enable, "enable", false, "turn the server on when it is off")
 	case "status", "list", "rm":
 	default:
 		e := cli.Usage("mcp-jack: unknown subcommand %q", sub)
@@ -59,7 +61,7 @@ func runMCPJack(args []string, stdout io.Writer) error {
 	case "add":
 		data, err = McpJackUserAdd(home, pos[0], out, endpoint)
 	case "import":
-		data, err = McpJackUserImport(home, pos[0], public, publicKey, endpoint)
+		data, err = McpJackUserImport(home, pos[0], public, publicKey, endpoint, enable)
 	case "rm":
 		user, e := McpJackUserRemove(home, pos[0])
 		data, err = map[string]any{"removed": user}, e
