@@ -363,10 +363,10 @@ func parseControlStatus(data []byte, code int) (Status, error) {
 			v = "unknown"
 		}
 		return Status{
-			Angel: h.Angel, Foreground: h.Foreground, PID: h.PID, Listen: h.Listen,
-			Protocols: h.Protocols, Auth: h.Auth, StartedAt: h.StartedAt, Version: h.Version,
-		}, fmt.Errorf("%w (pid %d, version %s); restart it: netivri down, then netivri up (decode status answer: %w)",
-			ErrStatusShape, h.PID, v, err)
+				Angel: h.Angel, Foreground: h.Foreground, PID: h.PID, Listen: h.Listen,
+				Protocols: h.Protocols, Auth: h.Auth, StartedAt: h.StartedAt, Version: h.Version,
+			}, fmt.Errorf("%w (pid %d, version %s); restart it: netivri down, then netivri up (decode status answer: %w)",
+				ErrStatusShape, h.PID, v, err)
 	}
 	return st, nil
 }
