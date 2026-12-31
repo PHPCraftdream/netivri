@@ -691,6 +691,8 @@ func serve(opts upOptions, stdout io.Writer, bind string, port int, cfg *config.
 		return err
 	}
 
+	ctrl.OnWake(live.wake)
+
 	st := stateOf(status(), ctrl.Addr(), token)
 	// Closing order matters for `down`: the watcher and the refresh stop first,
 	// then the core goes down, the statistics are flushed (a stats query after

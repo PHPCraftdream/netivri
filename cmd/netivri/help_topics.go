@@ -356,6 +356,30 @@ var helpTopics = []helpTopic{
 		SeeAlso: []string{"up", "down", "status"},
 	},
 	{
+		Name:    "wake",
+		Group:   groupService,
+		Summary: "Say that the device woke up or changed its network",
+		Usage:   []string{"netivri wake [--new-network] [--home {DIR} | --local]"},
+		Description: "For a program that hosts netivri and hears of these events from its system, such as a phone app. " +
+			"The angel probes every node at once instead of waiting for the next round, and for 30 seconds closes the " +
+			"connections that send and get nothing back for 5 seconds. The angel notices a sleep by itself too, only a " +
+			"little later. With nothing running it succeeds and reports angel stopped. The answer has closed, the number " +
+			"of connections closed at once.",
+		Flags: []helpFlag{
+			{"--new-network", "The device is on another network: every open connection is closed at once, since none can go on, and clients connect again."},
+			{"--home {DIR}", "State directory (see the global flags in 'netivri help')."},
+			{"--local", "Use ./.netivri in the current directory as the state directory."},
+		},
+		Examples: []helpExample{
+			{"The device woke up", "netivri wake"},
+			{"The device moved from Wi-Fi to the mobile network", "netivri wake --new-network"},
+		},
+		Errors: []helpError{
+			herr("ANGEL_NOT_RESPONDING", cli.ExitInternal, "the angel is running but did not answer in time (busy); retry in a moment"),
+		},
+		SeeAlso: []string{"status", "restart"},
+	},
+	{
 		Name:    "autostart",
 		Group:   groupService,
 		Summary: "Start netivri when you log in",

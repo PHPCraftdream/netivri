@@ -2,6 +2,7 @@ package angel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -103,6 +104,35 @@ func (c Client) Stop(ctx context.Context) error {
 		return fmt.Errorf("%w: HTTP %d", ErrControlRejected, code)
 	}
 	return nil
+}
+
+// Wake tells the angel that the device woke up or, with newNetwork, that it is
+// on another network, and returns how many connections it closed.
+func (c Client) Wake(ctx context.Context, newNetwork bool) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
+	defer cancel()
+	path := "/v1/wake"
+	if newNetwork {
+		path += "?new_network=1"
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, path)
+	if err != nil {
+		return 0, err
+	}
+	data, code, err := c.do(req)
+	if err != nil {
+		return 0, err
+	}
+	if code != http.StatusOK {
+		return 0, fmt.Errorf("%w: HTTP %d", ErrControlRejected, code)
+	}
+	var answer struct {
+		Closed int `json:"closed"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return 0, fmt.Errorf("decode wake answer: %w", err)
+	}
+	return answer.Closed, nil
 }
 
 // ProbeLiveKeep is ProbeLive without any cleanup: a failed control request

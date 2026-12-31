@@ -23,7 +23,9 @@ Guard rails:
   read/header/write/idle timeouts.
 - Endpoints: `GET /v1/status` (live status JSON) and `POST /v1/stop`
   (answers 202 `{"stopping":true}`, then triggers shutdown exactly once via
-  `sync.Once`; repeated calls still answer 202). No CORS, nothing else.
+  `sync.Once`; repeated calls still answer 202), and `POST /v1/wake`
+  (`?new_network=1`; probes the nodes at once and answers 200 `{"closed":N}`,
+  see `netivri wake`). No CORS, nothing else.
 
 ## State files
 

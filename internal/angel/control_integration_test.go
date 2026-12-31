@@ -169,3 +169,28 @@ func TestClientWithoutAuthRejectedLive(t *testing.T) {
 		t.Errorf("status=%d want 401", resp.StatusCode)
 	}
 }
+
+func TestControlServerWake(t *testing.T) {
+	s, err := StartServer("secret", func() Status { return Status{} }, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	c := Client{Addr: s.Addr(), Token: "secret"}
+	if closed, err := c.Wake(t.Context(), true); err != nil || closed != 0 {
+		t.Fatalf("before OnWake: closed %d, err %v", closed, err)
+	}
+	var asked []bool
+	s.OnWake(func(newNetwork bool) int { asked = append(asked, newNetwork); return 4 })
+	for _, newNetwork := range []bool{false, true} {
+		if closed, err := c.Wake(t.Context(), newNetwork); err != nil || closed != 4 {
+			t.Fatalf("closed %d, err %v", closed, err)
+		}
+	}
+	if len(asked) != 2 || asked[0] || !asked[1] {
+		t.Errorf("asked %v", asked)
+	}
+	if _, err := (Client{Addr: s.Addr(), Token: "bad"}).Wake(t.Context(), true); !errors.Is(err, ErrControlRejected) {
+		t.Error("wrong token was not rejected")
+	}
+}

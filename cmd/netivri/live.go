@@ -101,7 +101,9 @@ type liveAngel struct {
 	// sleeper notices that the computer slept; made on first use.
 	sleeper     *sleepWatch
 	sleeperOnce sync.Once
-	stop        func() // asks the angel to shut down; idempotent
+	// wakes asks wakeLoop for a round; one waiting is enough.
+	wakes chan struct{}
+	stop  func() // asks the angel to shut down; idempotent
 
 	reloadMu sync.Mutex // one reload at a time, held across a restart
 
@@ -169,7 +171,7 @@ type liveAngel struct {
 }
 
 func newLiveAngel(opts upOptions, logf func(format string, args ...any), stop func()) *liveAngel {
-	l := &liveAngel{opts: opts, logf: logf, warnf: logf, errorf: logf, debugf: logf, stop: stop}
+	l := &liveAngel{opts: opts, logf: logf, warnf: logf, errorf: logf, debugf: logf, stop: stop, wakes: make(chan struct{}, 1)}
 	l.writeBindings = func(store *stats.Store, rows []stats.Binding) error {
 		return store.ReplaceBindings(rows)
 	}
@@ -1275,13 +1277,14 @@ func (l *liveAngel) woke(slept time.Duration) {
 	if inst != nil {
 		inst.ProbeNow()
 	}
+	l.noteWake()
 }
 
 // startLoops starts the file watcher and the subscription refresh.
 func (l *liveAngel) startLoops() {
 	ctx, cancel := context.WithCancel(context.Background())
 	l.loopsCancel = cancel
-	l.loopsRunning.Add(6)
+	l.loopsRunning.Add(7)
 	go func() {
 		defer l.loopsRunning.Done()
 		l.watch(ctx, watchEvery)
@@ -1301,6 +1304,10 @@ func (l *liveAngel) startLoops() {
 	go func() {
 		defer l.loopsRunning.Done()
 		l.watchSleep(ctx)
+	}()
+	go func() {
+		defer l.loopsRunning.Done()
+		l.wakeLoop(ctx)
 	}()
 	go func() {
 		defer l.loopsRunning.Done()

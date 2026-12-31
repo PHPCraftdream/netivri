@@ -132,6 +132,7 @@ netivri use --fastest | --auto            --auto keeps re-selecting by latency
 netivri up [--foreground] [--port {PORT}] [--bind {ADDR}] [--home {DIR} | --local]
 netivri down
 netivri restart [--port {PORT}] [--bind {ADDR}] [--home {DIR} | --local]
+netivri wake [--new-network]              the device woke or changed its network
 netivri status [--full] [--watch] [--interval {DURATION}]
 
 netivri logs [--follow] [--level {debug|info|warn|error}] [--since {DURATION}] [--tail {N}]

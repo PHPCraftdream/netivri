@@ -26,7 +26,9 @@ import (
 
 	"github.com/metacubex/mihomo/adapter/inbound"
 	auth "github.com/metacubex/mihomo/component/auth"
+	"github.com/metacubex/mihomo/component/iface"
 	"github.com/metacubex/mihomo/component/process"
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
@@ -548,6 +550,13 @@ func (i *Instance) WarmStats() (WarmStats, bool) {
 // Options.Warm it does nothing.
 func (i *Instance) ProbeNow() {
 	i.state().warm.probeNow()
+}
+
+// NetworkChanged drops what Mihomo remembers of the earlier network: the
+// interface addresses and the open connections to DNS servers.
+func (i *Instance) NetworkChanged() {
+	iface.FlushCache()
+	resolver.ResetConnection()
 }
 
 // annotateDown sets NodeHealth.Down from the routing state of the sticky
