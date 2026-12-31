@@ -35,7 +35,7 @@ func (w *wakeCore) WarmStats() (core.WarmStats, bool) { return core.WarmStats{No
 func (w *wakeCore) NetworkChanged()                   { w.changed++ }
 
 func (w *wakeCore) ids() string {
-	ids := []string{}
+	ids := make([]string, 0, len(w.conns))
 	for _, c := range w.conns {
 		ids = append(ids, c.ID)
 	}
