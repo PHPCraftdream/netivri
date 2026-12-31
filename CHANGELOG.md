@@ -8,6 +8,21 @@ versions; every such change is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `netivri wake [--new-network]`: a program that hosts netivri tells it that the
+  device woke up or is on another network. The nodes are probed at once, and with
+  `--new-network` every open connection is closed, so clients connect again
+  instead of waiting on dead ones.
+
+### Changed
+
+- For 30 seconds after the computer slept, a connection that sends and gets
+  nothing back for 5 seconds is closed; before, it could hang for minutes. While
+  every node is down, the nodes are probed again every 5 seconds for 2 minutes
+  after the wake-up: the network often comes back a little later, and the next
+  probe could be 10 minutes away.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

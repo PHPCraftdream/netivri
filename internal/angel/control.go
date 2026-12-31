@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -223,6 +224,7 @@ type Server struct {
 	status func() Status
 	stop   func()
 	once   sync.Once
+	wake   atomic.Pointer[func(newNetwork bool) int]
 }
 
 // StartServer starts the control server. stop is invoked at most once, by
@@ -243,6 +245,10 @@ func StartServer(token string, status func() Status, stop func()) (*Server, erro
 	go func() { _ = s.srv.Serve(ln) }()
 	return s, nil
 }
+
+// OnWake sets what POST /v1/wake calls: the device woke up or, with
+// newNetwork, is on another network. It returns how many connections it closed.
+func (s *Server) OnWake(wake func(newNetwork bool) int) { s.wake.Store(&wake) }
 
 // Addr returns the 127.0.0.1:<port> address the server listens on.
 func (s *Server) Addr() string { return s.addr }
@@ -283,7 +289,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			f.Flush()
 		}
 		s.once.Do(s.stop)
-	case r.URL.Path == "/v1/status" || r.URL.Path == "/v1/stop":
+	case r.URL.Path == "/v1/wake" && r.Method == http.MethodPost:
+		closed := 0
+		if wake := s.wake.Load(); wake != nil {
+			closed = (*wake)(r.URL.Query().Get("new_network") == "1")
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"closed": closed})
+	case r.URL.Path == "/v1/status" || r.URL.Path == "/v1/stop" || r.URL.Path == "/v1/wake":
 		writeCtlErr(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 	default:
 		writeCtlErr(w, http.StatusNotFound, "NOT_FOUND", "not found")
@@ -351,10 +363,10 @@ func parseControlStatus(data []byte, code int) (Status, error) {
 			v = "unknown"
 		}
 		return Status{
-				Angel: h.Angel, Foreground: h.Foreground, PID: h.PID, Listen: h.Listen,
-				Protocols: h.Protocols, Auth: h.Auth, StartedAt: h.StartedAt, Version: h.Version,
-			}, fmt.Errorf("%w (pid %d, version %s); restart it: netivri down, then netivri up (decode status answer: %w)",
-				ErrStatusShape, h.PID, v, err)
+			Angel: h.Angel, Foreground: h.Foreground, PID: h.PID, Listen: h.Listen,
+			Protocols: h.Protocols, Auth: h.Auth, StartedAt: h.StartedAt, Version: h.Version,
+		}, fmt.Errorf("%w (pid %d, version %s); restart it: netivri down, then netivri up (decode status answer: %w)",
+			ErrStatusShape, h.PID, v, err)
 	}
 	return st, nil
 }

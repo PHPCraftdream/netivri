@@ -82,6 +82,8 @@ var parityCatalog = []capability{
 	{ID: "service.foreground", CLI: []string{"up --foreground"},
 		Exempt: []exemption{permanent("tui", "running in the foreground ties the angel to a terminal; the shell is itself a foreground program")}},
 	{ID: "service.down", CLI: []string{"down"}, TUI: []string{"service/stop"}},
+	{ID: "service.wake", CLI: []string{"wake", "wake --new-network"},
+		Exempt: []exemption{permanent("tui", "a program that hosts netivri calls it when the device wakes or changes its network; nobody does that by hand")}},
 	// The Service screen's list shows the angel and, in its mcp-jack entry, that
 	// server and its users.
 	{ID: "service.status", CLI: []string{"status", "status --full", "status --watch", "status --interval", "mcp-jack status", "mcp-jack list"}, TUI: []string{"service/list"}},
